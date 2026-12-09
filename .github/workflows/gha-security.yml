@@ -58,7 +58,7 @@ jobs:
           # Pinned by digest, not :latest, to match security-scan.yml. A toolbox
           # rebuild otherwise changes what every caller scans with, without any
           # caller changing a line. Bump deliberately, alongside toolbox/tools.lock.
-          IMAGE: ghcr.io/garymike/security-workflows/gha-toolbox@sha256:fba784f97ef03536334ce2ffbe075cd9ac87359066d60b76e1883c45df042c84
+          IMAGE: ghcr.io/garymike/security-workflows/gha-toolbox@sha256:30a9992f1f149284895cabc30560d6421b7d4e3aa7fba80b7e21ab8dfc3ec48e
           FAIL: ${{ inputs.fail-on-findings }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
