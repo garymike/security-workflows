@@ -16,6 +16,15 @@ name: Tool bump
 # that guards everything else. The branch is pushed and the job summary links
 # straight to the compare view.
 #
+# It also never rewrites the branch while a PR is open on it. A force-push from
+# this job onto an open PR is a `pull_request` event whose actor is
+# github-actions[bot], and GitHub holds those runs at `action_required` until a
+# human approves them. The required check never reports and the PR sits BLOCKED.
+# That is what happened to #128 on 2026-12-07, a week after it was opened: the
+# next Monday's run replaced its commit, and the PR stalled until the runs were
+# approved by hand. Leaving an open PR alone keeps the checks a human started
+# valid. Drift found meanwhile is picked up on the first run after it merges.
+#
 # Runs before build (06:00) and the drift gate (08:00) so a merged PR is picked up
 # the same morning.
 
@@ -44,7 +53,8 @@ jobs:
     # Observed end-to-end on 2026-09-21: 2m20s of builds.
     timeout-minutes: 25
     permissions:
-      contents: write   # push the bump branch. No pull-requests scope: see above.
+      contents: write        # push the bump branch
+      pull-requests: read    # see whether a PR is already open on it. Read only: see above.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -85,16 +95,42 @@ jobs:
             git diff --stat
           fi
 
+      # Checked before the builds, so a skipped week costs no build minutes.
+      - name: Leave an open bump PR alone
+        id: open_pr
+        if: steps.apply.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          pr=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open \
+                 --json number --jq '.[0].number // empty')
+          if [ -n "$pr" ]; then
+            echo "push=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::PR #${pr} is still open on ${BRANCH}; not rewriting it. Merge or close it, and the next run proposes what is left."
+            {
+              echo ""
+              echo "### Not pushed: PR #${pr} is still open"
+              echo ""
+              echo "Rewriting \`${BRANCH}\` now would make its checks wait for manual"
+              echo "approval (see the comment at the top of \`.github/workflows/tool-bump.yml\`)."
+              echo "Merge or close [#${pr}](https://github.com/${GITHUB_REPOSITORY}/pull/${pr}),"
+              echo "and the next run proposes the bumps listed above that are still outstanding."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "push=true" >> "$GITHUB_OUTPUT"
+          fi
+
       # The real gate. A version that does not exist, or whose published checksum
       # does not match, fails here and nothing is ever pushed. build-push-action is
       # not used: nothing is pushed or signed, and a plain build keeps this off the
       # publish path entirely.
       - name: Validate — build base
-        if: steps.apply.outputs.changed == 'true'
+        if: steps.open_pr.outputs.push == 'true'
         run: docker build -t security-toolbox-base:bump ./toolbox/base
 
       - name: Validate — build domain images
-        if: steps.apply.outputs.changed == 'true'
+        if: steps.open_pr.outputs.push == 'true'
         run: |
           for ctx in mcp-review gha skill-audit sast iac; do
             echo "::group::build $ctx"
@@ -103,7 +139,7 @@ jobs:
           done
 
       - name: Push branch
-        if: steps.apply.outputs.changed == 'true'
+        if: steps.open_pr.outputs.push == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

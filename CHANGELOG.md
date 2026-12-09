@@ -38,6 +38,14 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Existing callers are untouched; this only changes what new ones copy.
 
 ### Fixed
+- **`tool-bump.yml` no longer rewrites `automated/tool-bumps` while a PR is open on it.** A
+  force-push from the job onto an open PR is a `pull_request` event by `github-actions[bot]`,
+  which GitHub holds at `action_required`. The required check never reported and the PR sat
+  `BLOCKED`, which is what happened to #128 on 2026-12-07 until its runs were approved by hand.
+  The job now checks for an open PR before the validation builds. When it finds one, it leaves
+  the branch alone and says so in a `::notice::` and the job summary, and the first run after
+  that PR merges or closes picks up the remaining drift. Needs `pull-requests: read` on the job;
+  it still cannot open or approve PRs.
 - **`iac-security.yml` no longer passes when Checkov fails to run.** A non-zero exit with no
   SARIF (an unknown `framework` or `skip-frameworks` name, a bad `path`, a crash) skipped every
   later step, because each one is gated on the SARIF, so the job concluded success having scanned
