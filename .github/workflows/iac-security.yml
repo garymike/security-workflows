@@ -82,7 +82,7 @@ jobs:
           # Pinned by digest, not :latest, to match security-scan.yml. A toolbox
           # rebuild otherwise changes what every caller scans with, without any
           # caller changing a line. Bump deliberately, alongside toolbox/tools.lock.
-          IMAGE: ghcr.io/garymike/security-workflows/iac-toolbox@sha256:3e7a4e332844053b8b1ee61bd9010fe5c8e9f6cf21f8cb74a88d9b3dca148ca8
+          IMAGE: ghcr.io/garymike/security-workflows/iac-toolbox@sha256:b14ac4b3c81be3572d65c3801a850de925ae164a6449be43e1a0f1196cd89ede
           SCAN_PATH: ${{ inputs.path }}
           FRAMEWORK: ${{ inputs.framework }}
           SKIP_FRAMEWORKS: ${{ inputs.skip-frameworks }}

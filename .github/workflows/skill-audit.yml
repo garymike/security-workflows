@@ -59,7 +59,7 @@ jobs:
           # Pinned by digest, not :latest, to match security-scan.yml. A toolbox
           # rebuild otherwise changes what every caller scans with, without any
           # caller changing a line. Bump deliberately, alongside toolbox/tools.lock.
-          IMAGE: ghcr.io/garymike/security-workflows/skill-audit-toolbox@sha256:e28284af9d453388a462da7fc115acb46bd422948fd6ea533af336f3dca1b912
+          IMAGE: ghcr.io/garymike/security-workflows/skill-audit-toolbox@sha256:bf446069260d535c9aefc51963ba8caae5e1113964f6b59980cc6b34a9a35157
           SCAN_PATH: ${{ inputs.path }}
           FAIL: ${{ inputs.fail-on-findings }}
           GATE_FAIL: ${{ inputs.gate-fail-on-findings }}
