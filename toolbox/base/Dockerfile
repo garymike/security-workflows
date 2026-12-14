@@ -74,7 +74,7 @@ RUN set -eux; \
 # --------------------------------------------------------------------------- #
 FROM python:3.14-slim-bookworm@sha256:48b13b003dda20b16f9442b8475aa05fe21bf6579a8c881db92ffb4d8fd20f83
 
-ARG PIP_VERSION=26.3
+ARG PIP_VERSION=26.3.1
 
 LABEL org.opencontainers.image.title="security-toolbox-base" \
       org.opencontainers.image.description="Generic pinned static security scanners (betterleaks, trufflehog, osv-scanner, syft) — the shared base layer for the domain toolbox images." \
