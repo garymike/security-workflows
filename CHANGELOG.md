@@ -24,6 +24,13 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   changed composite action is held. Across the live repos this holds Actions bumps that touch 10
   workflows: release, Pages and publish workflows, unifi's Tauri signing key, and OpenShows'
   Cloudflare token and `id-token` job. Routine CI Actions bumps still auto-merge.
+- **Approvals are tied to the content they checked.** On a PR that already has auto-merge,
+  `dependabot-automerge.yml` now switches it off first and re-decides on the new head. So new content
+  Dependabot pushes (a rebase, or a group recreated with another update) is judged afresh, and
+  anything that stops the run leaves auto-merge off. Callers drop their `auto_merge == null` filter.
+  The pin exemption in the release hold matches the parsed `uses:` value exactly
+  (`garymike/security-workflows/<path>@<40-hex SHA>`), not a substring, and a file that adds any
+  other line is inspected.
 - **`dependabot-automerge.yml` and `dependabot-keep-current.yml`, reusable.** They are the Dependabot
   auto-merge pair that 17 repos carried as copies since 2026-12-19. They now live here, so a logic
   change is one PR, and the callers' pin bumps auto-merge.

@@ -55,8 +55,7 @@ name: Dependabot auto-merge (reusable)
 #     automerge:
 #       if: >-
 #         vars.DEPENDABOT_AUTOMERGE == 'true' &&
-#         github.event.pull_request.user.login == 'dependabot[bot]' &&
-#         github.event.pull_request.auto_merge == null
+#         github.event.pull_request.user.login == 'dependabot[bot]'
 #       permissions:
 #         contents: write
 #         pull-requests: write
@@ -82,10 +81,17 @@ jobs:
     name: Decide and enable auto-merge
     # Defence in depth; the caller filters too. fetch-metadata also refuses a PR
     # carrying a commit Dependabot did not author.
+    #
+    # The approval is tied to the content it checked: every run on a PR that
+    # already has auto-merge switches it OFF first, then re-decides. So when
+    # Dependabot pushes new content (a rebase, or a group recreated with another
+    # update), the new head is judged afresh; and anything that stops the run
+    # (a commit Dependabot did not write, a lookup error) leaves auto-merge off.
+    # dependabot-keep-current's branch updates are pushed with GITHUB_TOKEN,
+    # which starts no workflow run, so they do not re-trigger this.
     if: >-
       github.event_name == 'pull_request' &&
-      github.event.pull_request.user.login == 'dependabot[bot]' &&
-      github.event.pull_request.auto_merge == null
+      github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -93,6 +99,15 @@ jobs:
       pull-requests: write   # enable auto-merge on it; list its files
       issues: read           # the automerge-freeze circuit breaker
     steps:
+      - name: Switch off an earlier approval before re-deciding
+        if: github.event.pull_request.auto_merge != null
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          gh pr merge --disable-auto "$PR_URL"
+          echo "::notice::Auto-merge switched off; re-deciding on the new head."
+
       - name: Read the Dependabot metadata
         id: meta
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
@@ -233,9 +248,15 @@ jobs:
               if [[ "$f" != .github/workflows/*.yml && "$f" != .github/workflows/*.yaml ]]; then
                 hold "changes $f, outside .github/workflows/, which this policy does not inspect"
               fi
-              # Lines this PR adds that name an action other than our own pins.
-              third=$(grep -E '^\+[^+].*uses:' <<<"$patch" | grep -v 'garymike/security-workflows/' || true)
-              if [ -z "$patch" ] || [ -n "$third" ]; then
+              # Added `uses:` values that are not exactly one of our own pins
+              # (garymike/security-workflows/<path>@<40-hex SHA>). Parsed out of
+              # the line, not substring-matched, so a comment or a lookalike
+              # owner cannot claim the exemption.
+              third=$(grep -E '^\+[^+]' <<<"$patch" \
+                        | sed -nE 's/^\+[[:space:]]*(-[[:space:]]*)?uses:[[:space:]]*["'"'"']?([^"'"'"'[:space:]#]+).*/\2/p' \
+                        | grep -vE '^garymike/security-workflows/[^@[:space:]]+@[0-9a-f]{40}$' || true)
+              added_other=$(grep -E '^\+[^+]' <<<"$patch" | grep -vE '^\+[[:space:]]*(-[[:space:]]*)?uses:' | grep -vE '^\+[[:space:]]*(#.*)?$' || true)
+              if [ -z "$patch" ] || [ -n "$third" ] || [ -n "$added_other" ]; then
                 why=$(check "$REPO" "$f" "$HEAD_SHA" 0 full)
                 [ -n "$why" ] && hold "changes $f, which can reach a secret or publish/sign ($why)"
               fi
