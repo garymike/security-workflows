@@ -135,7 +135,7 @@ jobs:
           # betterleaks 1.6.1 -> 1.8.1 (#64) added the generic-password and
           # generic-credential-uri rules and turned green repos red overnight.
           # Bump this deliberately, alongside toolbox/tools.lock.
-          IMAGE: ghcr.io/garymike/security-workflows/security-toolbox-base@sha256:f687ff588eab5b31afcfd6f470e5b43a13fe7fe475e645ec5f9f2a71319572ad
+          IMAGE: ghcr.io/garymike/security-workflows/security-toolbox-base@sha256:e39fc488ad6643c14dce5bc754ba20cedb499d18931149c76c6a429a5b461341
           FAIL: ${{ inputs.fail-on-findings }}
         run: |
           set -uo pipefail
