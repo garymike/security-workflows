@@ -9,6 +9,26 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **`dependabot-automerge.yml` and `dependabot-keep-current.yml`, reusable.** They are the Dependabot
+  auto-merge pair that 17 repos carried as copies since 2026-12-19. They now live here, so a logic
+  change is one PR, and the callers' pin bumps auto-merge.
+  - `dependabot-automerge.yml` reads the caller's `automerge:` level (`tested` / `scanned` / `manual`)
+    from `repo-metadata.yml` at the base commit. It holds majors, counts a 0.x minor as a major, and
+    refuses to act when the base branch requires no checks.
+  - **New: a PR is sized by its updates other than `garymike/security-workflows` pins.** Dependabot
+    labels a pin move `semver-major` because a branch ref has no version, so judging a GitHub Actions
+    group by its largest label held every weekly group that carried a pin (rowglow #5).
+  - `dependabot-keep-current.yml` updates the oldest auto-merge PR that is behind, one at a time, and
+    dispatches the workflows behind the required checks (`dispatch` input), because a branch update
+    made with `GITHUB_TOKEN` starts no runs. Before updating anything, and again on the updated
+  branch, it parses every dispatch target and refuses (visibly) unless it passes an allowlist:
+  explicit permissions on every job, read/none apart from `security-events: write`, no `secrets:`
+  key and no secrets context but `secrets.GITHUB_TOKEN` (case-insensitive), recursively for local
+  reusable workflows; and no job at any depth, remote callees included, may declare `environment:`.
+  Any read, parse or evaluation error refuses the dispatch.
+  A dispatched run gets the workflow's declared token and secrets, not the read-only, secretless
+  context of a Dependabot PR.
+  - Both headers carry the caller template.
 - **`runner` input on `security-scan`, `gha-security`, `sast`, `iac-security` and
   `security-audit`.** A label, or a JSON array of labels (`'["self-hosted","ci-apps"]'`, parsed
   with `fromJSON` when the value starts with `[`), used as the job's `runs-on`. The default is
