@@ -25,12 +25,12 @@ name: Dependabot keep current (reusable)
 # What a dispatch changes: a Dependabot-opened PR runs its checks with a
 # read-only token and no Actions secrets. A dispatched run of the same workflow
 # gets what the workflow declares, from the branch's own copy of the file. So
-# this job refuses, before touching anything, to dispatch a workflow that
-# references a secret other than GITHUB_TOKEN or declares a deploy-class write
-# permission (contents, packages, id-token, attestations, deployments, pages).
-# It checks the default branch's copy and again the updated branch's copy.
-# Keep publish and deploy jobs in their own workflows, out of `dispatch`.
-# `security-events: write` (SARIF upload for that branch) is allowed.
+# before touching anything, and again on the updated branch, every dispatch
+# target is parsed and must pass an allowlist: explicit permissions on every job,
+# read/none only apart from `security-events: write` (SARIF upload), no
+# `secrets:` key and no secrets context but `secrets.GITHUB_TOKEN`, and the same
+# for any local reusable workflow it calls. Keep publish and deploy jobs in their
+# own workflows, out of `dispatch`.
 #
 # Caller:
 #
@@ -107,22 +107,55 @@ jobs:
           fi
 
           # A dispatched run gets the workflow's declared token and its secrets,
-          # not the read-only, secretless context of a Dependabot PR. Refuse any
-          # dispatch target that could hand dependency code more than that.
-          unsafe() {  # $1 = workflow file, $2 = ref; prints the reason, if any
-            local text
-            text=$(gh api "repos/$REPO/contents/.github/workflows/$1?ref=$2" --jq .content | base64 -d) || { echo "cannot read $1 at $2"; return; }
-            grep -qE 'workflow_dispatch' <<<"$text" || { echo "$1 has no workflow_dispatch trigger"; return; }
-            local s w
-            s=$(grep -oE 'secrets\.[A-Za-z0-9_]+' <<<"$text" | grep -v '^secrets\.GITHUB_TOKEN$' | sort -u | tr '\n' ' ' || true)
-            w=$(grep -oE '(contents|packages|id-token|attestations|deployments|pages):[[:space:]]*write' <<<"$text" | sort -u | tr '\n' ' ' || true)
-            [ -n "$s" ] && { echo "$1 references $s"; return; }
-            [ -n "$w" ] && { echo "$1 declares $w"; return; }
-            return 0
+          # not the read-only, secretless context of a Dependabot PR. So every
+          # dispatch target is parsed (yq; comments cannot trip it, and quoting
+          # or bracket forms cannot slip past) and must pass an allowlist:
+          #   - every job has an effective `permissions:` (its own or top-level);
+          #     an omitted block would inherit the repository default;
+          #   - each permission is read/none, except `security-events: write`;
+          #     `write-all` is refused;
+          #   - no `secrets:` key (incl. `secrets: inherit`) and no use of the
+          #     secrets context other than exactly `secrets.GITHUB_TOKEN`;
+          #   - local reusable workflows it calls pass the same rules. Remote
+          #     callees are capped by the calling job's permissions (checked
+          #     here) and receive no secrets (any `secrets:` key is refused).
+          command -v yq >/dev/null || { echo "::error::yq is not on the runner; refusing to dispatch unchecked."; exit 1; }
+          check() {  # $1 = workflow path in the repo, $2 = ref, $3 = depth; prints a reason or nothing
+            local json
+            json=$(gh api "repos/$REPO/contents/$1?ref=$2" --jq .content 2>/dev/null | base64 -d | yq -o=json '.' 2>/dev/null) \
+              || { echo "cannot read or parse $1 at $2"; return; }
+            [ -n "$json" ] && [ "$json" != null ] || { echo "cannot read or parse $1 at $2"; return; }
+            if [ "$3" -eq 0 ]; then
+              jq -e '.on | if type == "string" then . == "workflow_dispatch" elif type == "array" then index("workflow_dispatch") != null else has("workflow_dispatch") end' <<<"$json" >/dev/null \
+                || { echo "$1 has no workflow_dispatch trigger"; return; }
+            fi
+            local bad
+            bad=$(jq -r '
+              def perms_ok: if . == null then false
+                elif type == "string" then (. == "read-all")
+                elif type == "object" then all(to_entries[]; (.value == "read" or .value == "none") or (.key == "security-events" and .value == "write"))
+                else false end;
+              (.permissions) as $top
+              | ([.jobs // {} | to_entries[]
+                  | (.value.permissions // $top) as $p
+                  | select(($p | perms_ok) | not)
+                  | "job `\(.key)` permissions \($p | tojson)"]
+                 + [.. | objects | select(has("secrets")) | "a `secrets:` key"]
+                 + ([(.. | strings | select(test("\\$\\{\\{"))), (.. | objects | .if? // empty | strings)]
+                    | map(select(gsub("secrets\\.GITHUB_TOKEN\\b"; "") | test("\\bsecrets\\b")))
+                    | map("secrets context in \(.[0:60] | tojson)")))
+              | unique | join("; ")' <<<"$json")
+            [ -n "$bad" ] && { echo "$1: $bad"; return; }
+            local callee why
+            for callee in $(jq -r '[.jobs // {} | .[] | .uses // empty | select(startswith("./"))] | unique | .[]' <<<"$json"); do
+              [ "$3" -ge 3 ] && { echo "$1: local reusable workflows nested too deep"; return; }
+              why=$(check "${callee#./}" "$2" $(( $3 + 1 )))
+              [ -n "$why" ] && { echo "$why (called from $1)"; return; }
+            done
           }
           default_branch=$(gh api "repos/$REPO" --jq .default_branch)
           for wf in $DISPATCH; do
-            why=$(unsafe "$wf" "$default_branch")
+            why=$(check ".github/workflows/$wf" "$default_branch" 0)
             if [ -n "$why" ]; then
               echo "::error::Not dispatching on Dependabot branches: $why. Move publish/deploy jobs into a workflow that is not in AUTOMERGE_DISPATCH."
               exit 1
@@ -170,7 +203,7 @@ jobs:
           fi
 
           for wf in $DISPATCH; do
-            why=$(unsafe "$wf" "$head")   # the copy the dispatched run will execute
+            why=$(check ".github/workflows/$wf" "$head" 0)   # the copy the dispatched run will execute
             if [ -n "$why" ]; then
               echo "::error::#$num: not dispatching: $why on the updated branch."
               exit 1
