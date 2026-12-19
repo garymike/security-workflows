@@ -28,6 +28,8 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `dependabot-automerge.yml` now switches it off first and re-decides on the new head. So new content
   Dependabot pushes (a rebase, or a group recreated with another update) is judged afresh, and
   anything that stops the run leaves auto-merge off. Callers drop their `auto_merge == null` filter.
+  One decision runs per PR at a time (a newer push cancels the older run); the switch-off reads the
+  PR's live state, and the run re-checks the head just before enabling, holding if it moved.
   The pin exemption in the release hold matches the parsed `uses:` value exactly
   (`garymike/security-workflows/<path>@<40-hex SHA>`), not a substring, and a file that adds any
   other line is inspected.

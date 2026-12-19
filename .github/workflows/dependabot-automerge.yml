@@ -94,19 +94,29 @@ jobs:
       github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # One decision per PR at a time: a newer push cancels the run for an older
+    # head, so a stale decision cannot re-enable auto-merge after a fresh one.
+    concurrency:
+      group: dependabot-automerge-${{ github.repository }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     permissions:
       contents: write        # merge the PR once the checks pass
       pull-requests: write   # enable auto-merge on it; list its files
       issues: read           # the automerge-freeze circuit breaker
     steps:
       - name: Switch off an earlier approval before re-deciding
-        if: github.event.pull_request.auto_merge != null
+        # Reads the PR's live state, not the event payload, which can predate an
+        # approval a cancelled run gave. Every hold below leaves it off.
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_URL: ${{ github.event.pull_request.html_url }}
         run: |
-          gh pr merge --disable-auto "$PR_URL"
-          echo "::notice::Auto-merge switched off; re-deciding on the new head."
+          set -euo pipefail
+          armed=$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')
+          if [ "$armed" = true ]; then
+            gh pr merge --disable-auto "$PR_URL"
+            echo "::notice::Auto-merge switched off; re-deciding on the new head."
+          fi
 
       - name: Read the Dependabot metadata
         id: meta
@@ -271,7 +281,12 @@ jobs:
             exit 1
           fi
 
-          # 6. Merge with a method the repo allows.
+          # 6. Bind the decision to the head it inspected: if the PR moved on since
+          # this run started, the run for the new head decides instead.
+          live=$(gh pr view "$PR_URL" --json headRefOid --jq .headRefOid)
+          [ "$live" = "$HEAD_SHA" ] || hold "the head moved from ${HEAD_SHA:0:7} to ${live:0:7}; the run for the new head decides"
+
+          # 7. Merge with a method the repo allows.
           method=$(gh api "repos/$REPO" --jq 'if .allow_squash_merge then "squash" elif .allow_merge_commit then "merge" else "rebase" end')
           gh pr merge --auto "--$method" "$PR_URL"
           echo "::notice::Auto-merge enabled ($method) because $reason: level=$level ecosystem=$ECOSYSTEM update=$UPDATE_TYPE group=${GROUP:-none}. GitHub merges once the required checks pass."
