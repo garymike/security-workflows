@@ -9,6 +9,21 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Auto-merge freeze (circuit breaker).** While any open issue in the caller repo carries the label
+  `automerge-freeze`, `dependabot-automerge.yml` leaves every PR for review, and
+  `dependabot-keep-current.yml` switches auto-merge **off** on the Dependabot PRs that already had it.
+  It touches nothing else until the issue is closed. Alerts open such an issue, or a person labels
+  one. There is deliberately no automatic revert: Dependabot would re-propose the reverted version,
+  it would auto-merge again, and the repo would thrash. Both fail closed if issues cannot be read.
+  Callers must now grant `issues: read`, and the keep-current caller adds an `issues` trigger so a
+  freeze takes effect at once.
+- **Release-workflow hold.** A GitHub Actions update that changes a workflow able to reach a secret
+  or publish/sign (the keep-current allowlist, plus `issues: write`) is left for review, so a
+  compromised action release cannot reach a signing key or publish token unreviewed at the next
+  release. Files whose only changed `uses:` lines are `security-workflows` pins are not inspected; a
+  changed composite action is held. Across the live repos this holds Actions bumps that touch 10
+  workflows: release, Pages and publish workflows, unifi's Tauri signing key, and OpenShows'
+  Cloudflare token and `id-token` job. Routine CI Actions bumps still auto-merge.
 - **`dependabot-automerge.yml` and `dependabot-keep-current.yml`, reusable.** They are the Dependabot
   auto-merge pair that 17 repos carried as copies since 2026-12-19. They now live here, so a logic
   change is one PR, and the callers' pin bumps auto-merge.
