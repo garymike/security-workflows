@@ -23,7 +23,9 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     made with `GITHUB_TOKEN` starts no runs. Before updating anything, and again on the updated
   branch, it parses every dispatch target and refuses (visibly) unless it passes an allowlist:
   explicit permissions on every job, read/none apart from `security-events: write`, no `secrets:`
-  key and no secrets context but `secrets.GITHUB_TOKEN`, recursively for local reusable workflows.
+  key and no secrets context but `secrets.GITHUB_TOKEN` (case-insensitive), recursively for local
+  reusable workflows; and no job at any depth, remote callees included, may declare `environment:`.
+  Any read, parse or evaluation error refuses the dispatch.
   A dispatched run gets the workflow's declared token and secrets, not the read-only, secretless
   context of a Dependabot PR.
   - Both headers carry the caller template.

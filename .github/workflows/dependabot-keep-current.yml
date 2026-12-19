@@ -28,9 +28,11 @@ name: Dependabot keep current (reusable)
 # before touching anything, and again on the updated branch, every dispatch
 # target is parsed and must pass an allowlist: explicit permissions on every job,
 # read/none only apart from `security-events: write` (SARIF upload), no
-# `secrets:` key and no secrets context but `secrets.GITHUB_TOKEN`, and the same
-# for any local reusable workflow it calls. Keep publish and deploy jobs in their
-# own workflows, out of `dispatch`.
+# `secrets:` key and no secrets context but `secrets.GITHUB_TOKEN` (case-
+# insensitive), and the same for any local reusable workflow it calls. No job at
+# any depth, remote callees included, may declare `environment:`, which would
+# hand it that environment's secrets. Keep publish and deploy jobs in their own
+# workflows, out of `dispatch`.
 #
 # Caller:
 #
@@ -120,44 +122,63 @@ jobs:
           #     callees are capped by the calling job's permissions (checked
           #     here) and receive no secrets (any `secrets:` key is refused).
           command -v yq >/dev/null || { echo "::error::yq is not on the runner; refusing to dispatch unchecked."; exit 1; }
-          check() {  # $1 = workflow path in the repo, $2 = ref, $3 = depth; prints a reason or nothing
-            local json
-            json=$(gh api "repos/$REPO/contents/$1?ref=$2" --jq .content 2>/dev/null | base64 -d | yq -o=json '.' 2>/dev/null) \
-              || { echo "cannot read or parse $1 at $2"; return; }
+          parse() {  # $1 = owner/repo, $2 = path, $3 = ref -> JSON on stdout
+            gh api "repos/$1/contents/$2?ref=$3" --jq .content 2>/dev/null | base64 -d | yq -o=json '.' 2>/dev/null
+          }
+          check() {  # $1 = owner/repo, $2 = path, $3 = ref, $4 = depth, $5 = full|env; prints a reason or nothing
+            local json bad
+            json=$(parse "$1" "$2" "$3") || true
             if [ -z "$json" ] || [ "$json" = null ]; then
-              echo "cannot read or parse $1 at $2"; return
+              echo "cannot read or parse $1/$2 at $3"; return
             fi
-            if [ "$3" -eq 0 ]; then
+            if [ "$4" -eq 0 ]; then
               jq -e '.on | if type == "string" then . == "workflow_dispatch" elif type == "array" then index("workflow_dispatch") != null else has("workflow_dispatch") end' <<<"$json" >/dev/null \
-                || { echo "$1 has no workflow_dispatch trigger"; return; }
+                || { echo "$2 has no workflow_dispatch trigger"; return; }
             fi
-            local bad
-            bad=$(jq -r '
+            # Every level: a job with `environment:` gets that environment's secrets
+            # without any `secrets:` key, so it is refused everywhere.
+            # `full` (the dispatch target and local callees) adds the permission
+            # allowlist and the secrets rules. Expressions are case-insensitive, so
+            # the secrets match is too. Remote callees run with the calling job's
+            # (checked) permissions and only the secrets passed to them (none).
+            bad=$(jq -r --arg mode "$5" '
               def perms_ok: if . == null then false
-                elif type == "string" then (. == "read-all")
-                elif type == "object" then all(to_entries[]; (.value == "read" or .value == "none") or (.key == "security-events" and .value == "write"))
+                elif type == "string" then (ascii_downcase == "read-all")
+                elif type == "object" then all(to_entries[]; ((.value | ascii_downcase) as $v | ($v == "read" or $v == "none") or (.key == "security-events" and $v == "write")))
                 else false end;
               (.permissions) as $top
-              | ([.jobs // {} | to_entries[]
-                  | (.value.permissions // $top) as $p
-                  | select(($p | perms_ok) | not)
-                  | "job `\(.key)` permissions \($p | tojson)"]
-                 + [.. | objects | select(has("secrets")) | "a `secrets:` key"]
-                 + ([(.. | strings | select(test("\\$\\{\\{"))), (.. | objects | .if? // empty | strings)]
-                    | map(select(gsub("secrets\\.GITHUB_TOKEN\\b"; "") | test("\\bsecrets\\b")))
-                    | map("secrets context in \(.[0:60] | tojson)")))
-              | unique | join("; ")' <<<"$json")
-            [ -n "$bad" ] && { echo "$1: $bad"; return; }
-            local callee why
-            for callee in $(jq -r '[.jobs // {} | .[] | .uses // empty | select(startswith("./"))] | unique | .[]' <<<"$json"); do
-              [ "$3" -ge 3 ] && { echo "$1: local reusable workflows nested too deep"; return; }
-              why=$(check "${callee#./}" "$2" $(( $3 + 1 )))
-              [ -n "$why" ] && { echo "$why (called from $1)"; return; }
+              | ([.jobs // {} | to_entries[] | select(.value.environment != null) | "job `\(.key)` uses an environment"]
+                 + (if $mode == "full" then
+                      [.jobs // {} | to_entries[]
+                        | (.value.permissions // $top) as $p
+                        | select(($p | perms_ok) | not)
+                        | "job `\(.key)` permissions \($p | tojson)"]
+                      + [.. | objects | select(has("secrets")) | "a `secrets:` key"]
+                      + ([(.. | strings | select(test("\\$\\{\\{"))), (.. | objects | .if? // empty | strings)]
+                         | map(select(gsub("secrets\\.github_token\\b"; ""; "i") | test("\\bsecrets\\b"; "i")))
+                         | map("secrets context in \(.[0:60] | tojson)"))
+                    else [] end))
+              | unique | join("; ")' <<<"$json") || { echo "$1/$2: the guard could not evaluate it"; return; }
+            [ -n "$bad" ] && { echo "$1/$2: $bad"; return; }
+            local uses why repo path ref callees
+            callees=$(jq -r '[.jobs // {} | .[] | .uses // empty] | unique | .[]' <<<"$json") \
+              || { echo "$1/$2: the guard could not list its reusable workflows"; return; }
+            for uses in $callees; do
+              [ "$4" -ge 4 ] && { echo "$1/$2: reusable workflows nested too deep"; return; }
+              if [[ "$uses" == ./* ]]; then
+                why=$(check "$1" "${uses#./}" "$3" $(( $4 + 1 )) "$5")
+              elif [[ "$uses" =~ ^([^/@]+/[^/@]+)/([^@]+)@(.+)$ ]]; then
+                repo=${BASH_REMATCH[1]}; path=${BASH_REMATCH[2]}; ref=${BASH_REMATCH[3]}
+                why=$(check "$repo" "$path" "$ref" $(( $4 + 1 )) env)
+              else
+                why="unrecognised reusable workflow reference '$uses'"
+              fi
+              [ -n "$why" ] && { echo "$why (called from $1/$2)"; return; }
             done
           }
           default_branch=$(gh api "repos/$REPO" --jq .default_branch)
           for wf in $DISPATCH; do
-            why=$(check ".github/workflows/$wf" "$default_branch" 0)
+            why=$(check "$REPO" ".github/workflows/$wf" "$default_branch" 0 full)
             if [ -n "$why" ]; then
               echo "::error::Not dispatching on Dependabot branches: $why. Move publish/deploy jobs into a workflow that is not in AUTOMERGE_DISPATCH."
               exit 1
@@ -205,7 +226,7 @@ jobs:
           fi
 
           for wf in $DISPATCH; do
-            why=$(check ".github/workflows/$wf" "$head" 0)   # the copy the dispatched run will execute
+            why=$(check "$REPO" ".github/workflows/$wf" "$head" 0 full)   # the copy the dispatched run will execute
             if [ -n "$why" ]; then
               echo "::error::#$num: not dispatching: $why on the updated branch."
               exit 1
