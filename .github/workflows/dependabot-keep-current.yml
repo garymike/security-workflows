@@ -124,7 +124,9 @@ jobs:
             local json
             json=$(gh api "repos/$REPO/contents/$1?ref=$2" --jq .content 2>/dev/null | base64 -d | yq -o=json '.' 2>/dev/null) \
               || { echo "cannot read or parse $1 at $2"; return; }
-            [ -n "$json" ] && [ "$json" != null ] || { echo "cannot read or parse $1 at $2"; return; }
+            if [ -z "$json" ] || [ "$json" = null ]; then
+              echo "cannot read or parse $1 at $2"; return
+            fi
             if [ "$3" -eq 0 ]; then
               jq -e '.on | if type == "string" then . == "workflow_dispatch" elif type == "array" then index("workflow_dispatch") != null else has("workflow_dispatch") end' <<<"$json" >/dev/null \
                 || { echo "$1 has no workflow_dispatch trigger"; return; }
