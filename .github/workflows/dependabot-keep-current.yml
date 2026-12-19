@@ -34,6 +34,11 @@ name: Dependabot keep current (reusable)
 # hand it that environment's secrets. Keep publish and deploy jobs in their own
 # workflows, out of `dispatch`.
 #
+# Freeze: while an open issue carries the label `automerge-freeze`, this job
+# switches auto-merge OFF on every open Dependabot PR that has it, and updates
+# nothing. The caller also triggers it when such an issue is opened or labelled,
+# so a freeze takes effect at once rather than at the next schedule.
+#
 # Caller:
 #
 #   on:
@@ -42,6 +47,8 @@ name: Dependabot keep current (reusable)
 #       types: [completed]
 #     schedule:
 #       - cron: '41 */6 * * *'
+#     issues:
+#       types: [opened, labeled, reopened]
 #     workflow_dispatch:
 #   permissions:
 #     contents: read
@@ -54,13 +61,16 @@ name: Dependabot keep current (reusable)
 #         vars.DEPENDABOT_AUTOMERGE == 'true' &&
 #         (github.event_name != 'workflow_run' ||
 #          github.event.workflow_run.event == 'pull_request' ||
-#          github.event.workflow_run.event == 'workflow_dispatch')
+#          github.event.workflow_run.event == 'workflow_dispatch') &&
+#         (github.event_name != 'issues' ||
+#          contains(github.event.issue.labels.*.name, 'automerge-freeze'))
 #       permissions:
 #         contents: write
 #         pull-requests: write
 #         actions: write
 #         checks: read
 #         statuses: read
+#         issues: read
 #       uses: garymike/security-workflows/.github/workflows/dependabot-keep-current.yml@<SHA>
 #       with:
 #         dispatch: ${{ vars.AUTOMERGE_DISPATCH }}
@@ -94,6 +104,7 @@ jobs:
       actions: write         # dispatch the workflows behind the required checks
       checks: read           # read each PR's check runs; private repos refuse without it
       statuses: read         # and its commit statuses
+      issues: read           # the automerge-freeze circuit breaker
     steps:
       - name: Update the oldest auto-merge PR that is behind
         env:
@@ -103,6 +114,24 @@ jobs:
           SETTLE_SECONDS: ${{ inputs.settle-seconds }}
         run: |
           set -euo pipefail
+          # The circuit breaker first: while frozen, switch auto-merge off on every
+          # Dependabot PR that has it (so an approved PR cannot slip through) and
+          # touch nothing else. Fails closed if issues cannot be read.
+          if ! freeze=$(gh issue list --repo "$REPO" --state open --label automerge-freeze --limit 10 --json number --jq '[.[].number] | map("#\(.)") | join(" ")'); then
+            echo "::error::Could not read automerge-freeze issues. Does the caller grant issues: read?"
+            exit 1
+          fi
+          if [ -n "$freeze" ]; then
+            armed=$(gh pr list --repo "$REPO" --author app/dependabot --state open --limit 100 \
+                      --json number,autoMergeRequest --jq '[.[] | select(.autoMergeRequest != null) | .number] | .[]')
+            for n in $armed; do
+              gh pr merge "$n" --repo "$REPO" --disable-auto
+              echo "::notice::#$n: auto-merge switched off (frozen by $freeze)."
+            done
+            echo "::notice::Frozen by $freeze: no branch updates. Close the issue to re-arm; PRs switched off here need a @dependabot rebase to be re-evaluated."
+            exit 0
+          fi
+
           if [ -z "${DISPATCH// }" ]; then
             echo "::error::The dispatch input is empty: list the workflow files behind the required checks (AUTOMERGE_DISPATCH)."
             exit 1

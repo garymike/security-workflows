@@ -9,6 +9,30 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Auto-merge freeze (circuit breaker).** While any open issue in the caller repo carries the label
+  `automerge-freeze`, `dependabot-automerge.yml` leaves every PR for review, and
+  `dependabot-keep-current.yml` switches auto-merge **off** on the Dependabot PRs that already had it.
+  It touches nothing else until the issue is closed. Alerts open such an issue, or a person labels
+  one. There is deliberately no automatic revert: Dependabot would re-propose the reverted version,
+  it would auto-merge again, and the repo would thrash. Both fail closed if issues cannot be read.
+  Callers must now grant `issues: read`, and the keep-current caller adds an `issues` trigger so a
+  freeze takes effect at once.
+- **Release-workflow hold.** A GitHub Actions update that changes a workflow able to reach a secret
+  or publish/sign (the keep-current allowlist, plus `issues: write`) is left for review, so a
+  compromised action release cannot reach a signing key or publish token unreviewed at the next
+  release. Files whose only changed `uses:` lines are `security-workflows` pins are not inspected; a
+  changed composite action is held. Across the live repos this holds Actions bumps that touch 10
+  workflows: release, Pages and publish workflows, unifi's Tauri signing key, and OpenShows'
+  Cloudflare token and `id-token` job. Routine CI Actions bumps still auto-merge.
+- **Approvals are tied to the content they checked.** On a PR that already has auto-merge,
+  `dependabot-automerge.yml` now switches it off first and re-decides on the new head. So new content
+  Dependabot pushes (a rebase, or a group recreated with another update) is judged afresh, and
+  anything that stops the run leaves auto-merge off. Callers drop their `auto_merge == null` filter.
+  One decision runs per PR at a time (a newer push cancels the older run); the switch-off reads the
+  PR's live state, and the run re-checks the head just before enabling, holding if it moved.
+  The pin exemption in the release hold matches the parsed `uses:` value exactly
+  (`garymike/security-workflows/<path>@<40-hex SHA>`), not a substring, and a file that adds any
+  other line is inspected.
 - **`dependabot-automerge.yml` and `dependabot-keep-current.yml`, reusable.** They are the Dependabot
   auto-merge pair that 17 repos carried as copies since 2026-12-19. They now live here, so a logic
   change is one PR, and the callers' pin bumps auto-merge.

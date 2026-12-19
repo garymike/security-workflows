@@ -27,6 +27,24 @@ name: Dependabot auto-merge (reusable)
 # group by its largest label held every weekly Actions group that carried a pin
 # (rowglow #5, 2026-12-19).
 #
+# Freeze (circuit breaker): while any OPEN issue in the caller repo carries the
+# label `automerge-freeze`, every PR is left for review, and
+# dependabot-keep-current.yml switches auto-merge OFF on the Dependabot PRs that
+# already had it. Alerts open such an issue (or a person labels one); closing it
+# re-arms auto-merge for PRs evaluated from then on. Nothing reverts merges
+# automatically: an automatic revert would thrash (Dependabot re-proposes the
+# reverted version, which auto-merges again). Roll back by hand, and comment
+# `@dependabot ignore this patch version` (or minor) on the bad update.
+#
+# Release-workflow hold: a GitHub Actions update that changes a workflow able to
+# reach a secret or publish/sign (anything failing the allowlist
+# dependabot-keep-current.yml applies before dispatching, except that
+# `issues: write` is allowed here) is left for review, so
+# a compromised action release cannot reach a signing key or a publish token
+# unreviewed at the next release. Files whose only changed `uses:` lines are
+# garymike/security-workflows pins are not inspected; a changed file outside
+# .github/workflows/ (a composite action) is held.
+#
 # Caller (the caller owns the switch and the permissions ceiling):
 #
 #   on:
@@ -37,11 +55,11 @@ name: Dependabot auto-merge (reusable)
 #     automerge:
 #       if: >-
 #         vars.DEPENDABOT_AUTOMERGE == 'true' &&
-#         github.event.pull_request.user.login == 'dependabot[bot]' &&
-#         github.event.pull_request.auto_merge == null
+#         github.event.pull_request.user.login == 'dependabot[bot]'
 #       permissions:
 #         contents: write
 #         pull-requests: write
+#         issues: read
 #       uses: garymike/security-workflows/.github/workflows/dependabot-automerge.yml@<SHA>
 #
 # The repo also needs required checks on its default branch (the job refuses to
@@ -63,16 +81,43 @@ jobs:
     name: Decide and enable auto-merge
     # Defence in depth; the caller filters too. fetch-metadata also refuses a PR
     # carrying a commit Dependabot did not author.
+    #
+    # The approval is tied to the content it checked: every run on a PR that
+    # already has auto-merge switches it OFF first, then re-decides. So when
+    # Dependabot pushes new content (a rebase, or a group recreated with another
+    # update), the new head is judged afresh; and anything that stops the run
+    # (a commit Dependabot did not write, a lookup error) leaves auto-merge off.
+    # dependabot-keep-current's branch updates are pushed with GITHUB_TOKEN,
+    # which starts no workflow run, so they do not re-trigger this.
     if: >-
       github.event_name == 'pull_request' &&
-      github.event.pull_request.user.login == 'dependabot[bot]' &&
-      github.event.pull_request.auto_merge == null
+      github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # One decision per PR at a time: a newer push cancels the run for an older
+    # head, so a stale decision cannot re-enable auto-merge after a fresh one.
+    concurrency:
+      group: dependabot-automerge-${{ github.repository }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     permissions:
       contents: write        # merge the PR once the checks pass
-      pull-requests: write   # enable auto-merge on it
+      pull-requests: write   # enable auto-merge on it; list its files
+      issues: read           # the automerge-freeze circuit breaker
     steps:
+      - name: Switch off an earlier approval before re-deciding
+        # Reads the PR's live state, not the event payload, which can predate an
+        # approval a cancelled run gave. Every hold below leaves it off.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          set -euo pipefail
+          armed=$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')
+          if [ "$armed" = true ]; then
+            gh pr merge --disable-auto "$PR_URL"
+            echo "::notice::Auto-merge switched off; re-deciding on the new head."
+          fi
+
       - name: Read the Dependabot metadata
         id: meta
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
@@ -82,6 +127,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
           ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
@@ -91,6 +138,13 @@ jobs:
         run: |
           set -euo pipefail
           hold() { echo "::notice::Left for review: $1"; exit 0; }
+
+          # 0. The circuit breaker. Fails closed: if issues cannot be read, nothing merges.
+          if ! freeze=$(gh issue list --repo "$REPO" --state open --label automerge-freeze --limit 10 --json number --jq '[.[].number] | map("#\(.)") | join(" ")'); then
+            echo "::error::Could not read automerge-freeze issues. Does the caller grant issues: read?"
+            exit 1
+          fi
+          [ -n "$freeze" ] && hold "auto-merge is frozen by $freeze (open automerge-freeze issue)"
 
           # 1. The level, from the base commit.
           level=$(gh api "repos/$REPO/contents/.github/repo-metadata.yml?ref=$BASE_SHA" --jq '.content' 2>/dev/null \
@@ -147,7 +201,79 @@ jobs:
             hold "$ECOSYSTEM version updates need level 'tested' (this repo is '$level')"
           fi
 
-          # 4. Refuse when nothing is required: auto-merge would merge at once.
+          # 4. Release-workflow hold (GitHub Actions updates only). Every workflow
+          # file a third-party update touches must pass the dispatch allowlist at
+          # the PR head; see the header. Kept in step with check() in
+          # dependabot-keep-current.yml, with two differences: no workflow_dispatch
+          # rule, and `issues: write` is allowed (it opens tracking issues, e.g.
+          # OpenShows' report-main; it reaches no code, release or secret).
+          if [ "$ECOSYSTEM" = github_actions ]; then
+            command -v yq >/dev/null || { echo "::error::yq is not on the runner; refusing to inspect workflows."; exit 1; }
+            parse() { gh api "repos/$1/contents/$2?ref=$3" --jq .content 2>/dev/null | base64 -d | yq -o=json '.' 2>/dev/null; }
+            check() {  # $1 = owner/repo, $2 = path, $3 = ref, $4 = depth, $5 = full|env
+              local json bad uses why repo path ref callees
+              json=$(parse "$1" "$2" "$3") || true
+              if [ -z "$json" ] || [ "$json" = null ]; then echo "cannot read or parse $1/$2 at $3"; return; fi
+              bad=$(jq -r --arg mode "$5" '
+                def perms_ok: if . == null then false
+                  elif type == "string" then (ascii_downcase == "read-all")
+                  elif type == "object" then all(to_entries[]; ((.value | ascii_downcase) as $v | ($v == "read" or $v == "none") or ((.key == "security-events" or .key == "issues") and $v == "write")))
+                  else false end;
+                (.permissions) as $top
+                | ([.jobs // {} | to_entries[] | select(.value.environment != null) | "job `\(.key)` uses an environment"]
+                   + (if $mode == "full" then
+                        [.jobs // {} | to_entries[]
+                          | (.value.permissions // $top) as $p
+                          | select(($p | perms_ok) | not)
+                          | "job `\(.key)` permissions \($p | tojson)"]
+                        + [.. | objects | select(has("secrets")) | "a `secrets:` key"]
+                        + ([(.. | strings | select(test("\\$\\{\\{"))), (.. | objects | .if? // empty | strings)]
+                           | map(select(gsub("secrets\\.github_token\\b"; ""; "i") | test("\\bsecrets\\b"; "i")))
+                           | map("secrets context in \(.[0:60] | tojson)"))
+                      else [] end))
+                | unique | join("; ")' <<<"$json") || { echo "$1/$2: the guard could not evaluate it"; return; }
+              [ -n "$bad" ] && { echo "$1/$2: $bad"; return; }
+              callees=$(jq -r '[.jobs // {} | .[] | .uses // empty] | unique | .[]' <<<"$json") \
+                || { echo "$1/$2: the guard could not list its reusable workflows"; return; }
+              for uses in $callees; do
+                [ "$4" -ge 4 ] && { echo "$1/$2: reusable workflows nested too deep"; return; }
+                if [[ "$uses" == ./* ]]; then
+                  why=$(check "$1" "${uses#./}" "$3" $(( $4 + 1 )) "$5")
+                elif [[ "$uses" =~ ^([^/@]+/[^/@]+)/([^@]+)@(.+)$ ]]; then
+                  repo=${BASH_REMATCH[1]}; path=${BASH_REMATCH[2]}; ref=${BASH_REMATCH[3]}
+                  why=$(check "$repo" "$path" "$ref" $(( $4 + 1 )) env)
+                else
+                  why="unrecognised reusable workflow reference '$uses'"
+                fi
+                [ -n "$why" ] && { echo "$why (called from $1/$2)"; return; }
+              done
+            }
+            if ! changed=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[] | {f: .filename, p: (.patch // "")} | @base64'); then
+              echo "::error::Could not list the PR's files."
+              exit 1
+            fi
+            for row in $changed; do
+              f=$(base64 -d <<<"$row" | jq -r .f)
+              patch=$(base64 -d <<<"$row" | jq -r .p)
+              if [[ "$f" != .github/workflows/*.yml && "$f" != .github/workflows/*.yaml ]]; then
+                hold "changes $f, outside .github/workflows/, which this policy does not inspect"
+              fi
+              # Added `uses:` values that are not exactly one of our own pins
+              # (garymike/security-workflows/<path>@<40-hex SHA>). Parsed out of
+              # the line, not substring-matched, so a comment or a lookalike
+              # owner cannot claim the exemption.
+              third=$(grep -E '^\+[^+]' <<<"$patch" \
+                        | sed -nE 's/^\+[[:space:]]*(-[[:space:]]*)?uses:[[:space:]]*["'"'"']?([^"'"'"'[:space:]#]+).*/\2/p' \
+                        | grep -vE '^garymike/security-workflows/[^@[:space:]]+@[0-9a-f]{40}$' || true)
+              added_other=$(grep -E '^\+[^+]' <<<"$patch" | grep -vE '^\+[[:space:]]*(-[[:space:]]*)?uses:' | grep -vE '^\+[[:space:]]*(#.*)?$' || true)
+              if [ -z "$patch" ] || [ -n "$third" ] || [ -n "$added_other" ]; then
+                why=$(check "$REPO" "$f" "$HEAD_SHA" 0 full)
+                [ -n "$why" ] && hold "changes $f, which can reach a secret or publish/sign ($why)"
+              fi
+            done
+          fi
+
+          # 5. Refuse when nothing is required: auto-merge would merge at once.
           classic=$(gh api "repos/$REPO/branches/$BASE_REF" --jq '[.protection.required_status_checks.contexts // [] | .[]] | length' 2>/dev/null || echo 0)
           rules=$(gh api "repos/$REPO/rules/branches/$BASE_REF" --jq '[.[] | select(.type == "required_status_checks")] | length' 2>/dev/null || echo 0)
           if [ "$classic" -eq 0 ] && [ "$rules" -eq 0 ]; then
@@ -155,7 +281,12 @@ jobs:
             exit 1
           fi
 
-          # 5. Merge with a method the repo allows.
+          # 6. Bind the decision to the head it inspected: if the PR moved on since
+          # this run started, the run for the new head decides instead.
+          live=$(gh pr view "$PR_URL" --json headRefOid --jq .headRefOid)
+          [ "$live" = "$HEAD_SHA" ] || hold "the head moved from ${HEAD_SHA:0:7} to ${live:0:7}; the run for the new head decides"
+
+          # 7. Merge with a method the repo allows.
           method=$(gh api "repos/$REPO" --jq 'if .allow_squash_merge then "squash" elif .allow_merge_commit then "merge" else "rebase" end')
           gh pr merge --auto "--$method" "$PR_URL"
           echo "::notice::Auto-merge enabled ($method) because $reason: level=$level ecosystem=$ECOSYSTEM update=$UPDATE_TYPE group=${GROUP:-none}. GitHub merges once the required checks pass."
