@@ -82,6 +82,17 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Existing callers are untouched; this only changes what new ones copy.
 
 ### Fixed
+- **`dependabot-keep-current.yml` now gets an updated PR to merge.** It updated a behind PR and
+  dispatched its checks, but GitHub does not count the checks of a `workflow_dispatch` run towards
+  required checks, so the PR stayed `BLOCKED` with everything green, and held up the PRs behind it
+  (FlipDial #103). Nothing woke the job when those runs finished either, because runs dispatched
+  with `GITHUB_TOKEN` do not fire `workflow_run`. The job now waits for the runs, posts each
+  required check's result as a commit status on the commit that was tested, and carries on with the
+  next PR. Only a job that concluded `success` counts as a pass; a skipped or cancelled one is
+  posted as a failure, and a required check that nothing reports leaves the PR blocked with a
+  warning. It also finishes PRs an earlier run left behind, and re-reads the freeze at every poll.
+  **Callers must grant `statuses: write`** (was `read`) in the same change that moves the pin:
+  otherwise GitHub refuses to start the workflow. New `max-minutes` input (default 50).
 - **The Dependabot guard no longer ends the run when a workflow passes it.** `check()` returned 1
   after approving any workflow that calls a reusable workflow, and `set -e` turned that into a silent
   exit. Since `c585f10`, `dependabot-keep-current.yml` failed on every run that got as far as the
