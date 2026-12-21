@@ -247,6 +247,7 @@ jobs:
                 fi
                 [ -n "$why" ] && { echo "$why (called from $1/$2)"; return; }
               done
+              return 0  # passed: without this the loop's last test returns 1 and `set -e` ends the caller
             }
             if ! changed=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[] | {f: .filename, p: (.patch // "")} | @base64'); then
               echo "::error::Could not list the PR's files."

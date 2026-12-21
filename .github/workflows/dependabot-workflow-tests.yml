@@ -1,0 +1,29 @@
+# End-to-end tests for the two reusable workflows that approve and merge Dependabot PRs. They run in
+# 17 repos, so a mistake here fails everywhere at once; this catches it before the merge.
+name: Dependabot workflow tests
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/dependabot-*.yml'
+      - 'tests/test-dependabot-workflows.sh'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/dependabot-*.yml'
+      - 'tests/test-dependabot-workflows.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Run the real scripts against a fake GitHub
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash tests/test-dependabot-workflows.sh
