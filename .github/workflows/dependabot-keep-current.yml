@@ -7,17 +7,30 @@ name: Dependabot keep current (reusable)
 # does not rebase a PR just for being behind, and GitHub does not update an
 # auto-merge branch by itself (merge queues, which do, are organisation-only).
 # So this job takes the oldest auto-merge PR that is behind, updates its branch
-# from main, and dispatches the workflows behind the required checks.
+# from main, dispatches the workflows behind the required checks, waits for them,
+# and reports their results on the PR. Then it takes the next one.
 #
-# Why dispatch: a branch update made with GITHUB_TOKEN creates no workflow runs,
-# so the required checks would never re-run on the new commit. workflow_dispatch
-# is the one event GITHUB_TOKEN can trigger. The dispatched runs report the same
-# check names on the new head commit, which is what the required checks read.
+# Why dispatch: the pull_request runs a GITHUB_TOKEN branch update creates wait
+# for a person to approve them. workflow_dispatch runs start at once.
 #
-# One PR at a time: while another auto-merge PR still has checks running (or was
-# just updated and has none yet), this waits, because two in flight means the
-# slower one goes BEHIND again and pays for a second CI run. A PR whose required
-# checks failed does not hold up the queue.
+# Why report: GitHub ignores the checks of a workflow_dispatch run when it
+# evaluates required checks, even on the PR's head commit (docs: "Troubleshooting
+# required status checks"). It does read commit statuses, so each required check's
+# result is posted as a commit status of the same name on the commit that was
+# tested. Only a job that concluded `success` is posted as success: a job that was
+# skipped or cancelled in the dispatched run proves nothing about the update and
+# is posted as a failure. A required check no dispatched job reports is left
+# missing, with a warning, so the PR stays blocked.
+#
+# Why wait here: a run that GITHUB_TOKEN dispatched does not fire the caller's
+# workflow_run trigger when it finishes, and neither does the merge that follows.
+# The freeze is re-read at every poll, because a freeze-triggered run queues
+# behind this one.
+#
+# One PR at a time: while another auto-merge PR still has its own checks running,
+# this stops (their completion triggers a new run), because two in flight means
+# the slower one goes BEHIND again and pays for a second CI run. A PR whose
+# required checks failed does not hold up the queue.
 #
 # It only touches PRs dependabot-automerge.yml already approved (auto-merge is
 # on), and the branch update is a merge commit GitHub makes and signs.
@@ -69,7 +82,7 @@ name: Dependabot keep current (reusable)
 #         pull-requests: write
 #         actions: write
 #         checks: read
-#         statuses: read
+#         statuses: write
 #         issues: read
 #       uses: garymike/security-workflows/.github/workflows/dependabot-keep-current.yml@<SHA>
 #       with:
@@ -89,6 +102,10 @@ on:
         description: 'Wait before reading the queue, so an auto-merge a finished check just unblocked can land'
         type: number
         default: 45
+      max-minutes:
+        description: 'Stop waiting for dispatched runs after this long; the next run picks up where this one stopped'
+        type: number
+        default: 50
 
 permissions:
   contents: read
@@ -97,13 +114,13 @@ jobs:
   update:
     name: Update the oldest auto-merge PR that is behind
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 65
     permissions:
       contents: write        # update the PR branch (GitHub makes the merge commit)
       pull-requests: write   # the update-branch endpoint
       actions: write         # dispatch the workflows behind the required checks
       checks: read           # read each PR's check runs; private repos refuse without it
-      statuses: read         # and its commit statuses
+      statuses: write        # report the dispatched runs' results on the PR's head commit
       issues: read           # the automerge-freeze circuit breaker
     steps:
       - name: Update the oldest auto-merge PR that is behind
@@ -112,25 +129,32 @@ jobs:
           REPO: ${{ github.repository }}
           DISPATCH: ${{ inputs.dispatch }}
           SETTLE_SECONDS: ${{ inputs.settle-seconds }}
+          MAX_MINUTES: ${{ inputs.max-minutes }}
+          POLL_SECONDS: 20
         run: |
           set -euo pipefail
           # The circuit breaker first: while frozen, switch auto-merge off on every
           # Dependabot PR that has it (so an approved PR cannot slip through) and
           # touch nothing else. Fails closed if issues cannot be read.
-          if ! freeze=$(gh issue list --repo "$REPO" --state open --label automerge-freeze --limit 10 --json number --jq '[.[].number] | map("#\(.)") | join(" ")'); then
-            echo "::error::Could not read automerge-freeze issues. Does the caller grant issues: read?"
-            exit 1
-          fi
-          if [ -n "$freeze" ]; then
-            armed=$(gh pr list --repo "$REPO" --author app/dependabot --state open --limit 100 \
-                      --json number,autoMergeRequest --jq '[.[] | select(.autoMergeRequest != null) | .number] | .[]')
-            for n in $armed; do
-              gh pr merge "$n" --repo "$REPO" --disable-auto
-              echo "::notice::#$n: auto-merge switched off (frozen by $freeze)."
-            done
-            echo "::notice::Frozen by $freeze: no branch updates. Close the issue to re-arm; PRs switched off here need a @dependabot rebase to be re-evaluated."
-            exit 0
-          fi
+          stop_if_frozen() {
+            local freeze armed n
+            if ! freeze=$(gh issue list --repo "$REPO" --state open --label automerge-freeze --limit 10 --json number --jq '[.[].number] | map("#\(.)") | join(" ")'); then
+              echo "::error::Could not read automerge-freeze issues. Does the caller grant issues: read?"
+              exit 1
+            fi
+            if [ -n "$freeze" ]; then
+              armed=$(gh pr list --repo "$REPO" --author app/dependabot --state open --limit 100 \
+                        --json number,autoMergeRequest --jq '[.[] | select(.autoMergeRequest != null) | .number] | .[]')
+              for n in $armed; do
+                gh pr merge "$n" --repo "$REPO" --disable-auto
+                echo "::notice::#$n: auto-merge switched off (frozen by $freeze)."
+              done
+              echo "::notice::Frozen by $freeze: no branch updates. Close the issue to re-arm; PRs switched off here need a @dependabot rebase to be re-evaluated."
+              exit 0
+            fi
+            return 0
+          }
+          stop_if_frozen
 
           if [ -z "${DISPATCH// }" ]; then
             echo "::error::The dispatch input is empty: list the workflow files behind the required checks (AUTOMERGE_DISPATCH)."
@@ -215,54 +239,141 @@ jobs:
             fi
           done
 
-          # Let an auto-merge that the finished check unblocked actually land.
-          sleep "$SETTLE_SECONDS"
+          # The required checks GitHub Actions must report (15368 is its app id).
+          # Checks bound to another app, such as code scanning, count as they are.
+          required=$({
+              gh api "repos/$REPO/branches/$default_branch" --jq '[.protection.required_status_checks.checks[]? | select(.app_id == null or .app_id == -1 or .app_id == 15368) | .context]'
+              gh api "repos/$REPO/rules/branches/$default_branch" --jq '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]? | select(.integration_id == null or .integration_id == 15368) | .context]'
+            } | jq -sc 'add | unique')
+          targets=$(tr -s ' ' '\n' <<<"$DISPATCH" | jq -Rsc 'split("\n") | map(select(. != "")) | unique')
 
-          prs=$(gh pr list --repo "$REPO" --author app/dependabot --state open --limit 50 \
-                  --json number,headRefName,headRefOid,createdAt,mergeStateStatus,autoMergeRequest,statusCheckRollup \
-                  --jq '[.[] | select(.autoMergeRequest != null)]')
+          reruns() {  # $1 = commit -> the newest dispatched run of each target workflow on it
+            gh api "repos/$REPO/actions/runs?head_sha=$1&event=workflow_dispatch&per_page=100" \
+              | jq -c --argjson t "$targets" '[.workflow_runs[] | {file: (.path | split("@")[0] | ltrimstr(".github/workflows/")), id, status}
+                  | select(.file as $f | any($t[]; . == $f))] | group_by(.file) | map(max_by(.id))'
+          }
 
-          # Busy: checks still running, or BLOCKED with nothing failed yet (just
-          # updated, its dispatched runs not registered). A PR whose required
-          # checks failed is BLOCKED too, but must not hold up the queue.
-          busy=$(jq -r '[.[] | select(.mergeStateStatus != "BEHIND")
-                               | ([.statusCheckRollup[]?] ) as $c
-                               | select(
-                                   ([$c[] | select(.status == "IN_PROGRESS" or .status == "QUEUED" or .status == "PENDING" or .state == "PENDING")] | length > 0)
-                                   or (.mergeStateStatus == "BLOCKED" and ([$c[] | select(.conclusion == "FAILURE" or .conclusion == "CANCELLED" or .conclusion == "TIMED_OUT" or .conclusion == "ACTION_REQUIRED" or .state == "FAILURE" or .state == "ERROR")] | length == 0)))
-                               | .number] | map("#\(.)") | join(" ")' <<<"$prs")
-          if [ -n "$busy" ]; then
-            echo "::notice::Waiting: $busy still has checks running."
-            exit 0
-          fi
+          # Dispatches whatever has not run on this commit yet, waits, then reports
+          # each required check's result as a commit status on that commit.
+          run_and_report() {  # $1 = PR number, $2 = branch, $3 = head commit
+            local num=$1 branch=$2 sha=$3 runs todo wf why jobs id more results missing posted live state name url
+            runs=$(reruns "$sha")
+            todo=$(jq -r --argjson t "$targets" '($t - map(.file)) | .[]' <<<"$runs")
+            for wf in $todo; do
+              why=$(check "$REPO" ".github/workflows/$wf" "$sha" 0 full)   # the copy the dispatched run will execute
+              if [ -n "$why" ]; then
+                echo "::error::#$num: not dispatching: $why on the updated branch."
+                exit 1
+              fi
+            done
+            for wf in $todo; do
+              gh workflow run "$wf" --repo "$REPO" --ref "$branch"
+            done
 
-          next=$(jq -r '[.[] | select(.mergeStateStatus == "BEHIND")] | sort_by(.createdAt) | .[0] // empty
-                        | "\(.number) \(.headRefName) \(.headRefOid)"' <<<"$prs")
-          if [ -z "$next" ]; then
-            echo "::notice::No auto-merge PR is behind."
-            exit 0
-          fi
-          read -r num branch sha <<<"$next"
+            while :; do
+              stop_if_frozen
+              runs=$(reruns "$sha")
+              if jq -e --argjson t "$targets" 'length == ($t | length) and all(.[]; .status == "completed")' <<<"$runs" >/dev/null; then break; fi
+              if [ "$SECONDS" -ge "$deadline" ]; then
+                echo "::notice::#$num: its checks are still running after $MAX_MINUTES minutes. The next run reports them."
+                exit 0
+              fi
+              sleep "$POLL_SECONDS"
+            done
 
-          gh api -X PUT "repos/$REPO/pulls/$num/update-branch" -f expected_head_sha="$sha" --silent
-          for _ in $(seq 1 24); do
-            head=$(gh pr view "$num" --repo "$REPO" --json headRefOid --jq .headRefOid)
-            [ "$head" != "$sha" ] && break
-            sleep 5
-          done
-          if [ "$head" = "$sha" ]; then
-            echo "::error::#$num: the branch update did not land within two minutes."
-            exit 1
-          fi
+            jobs='[]'
+            for id in $(jq -r '.[].id' <<<"$runs"); do
+              more=$(gh api "repos/$REPO/actions/runs/$id/jobs?filter=latest&per_page=100" --jq '[.jobs[] | {name, conclusion, url: .html_url}]')
+              jobs=$(jq -c --argjson a "$jobs" '$a + .' <<<"$more")
+            done
+            results=$(jq -c --argjson req "$required" '[.[] | select(.name as $n | any($req[]; . == $n))] | group_by(.name)
+              | map((map(select(.conclusion != "success"))[0] // .[0]) | {name, url, conclusion, state: (if .conclusion == "success" then "success" else "failure" end)})' <<<"$jobs")
+            missing=$(jq -r --argjson req "$required" '$req - map(.name) | join(", ")' <<<"$results")
+            if [ -n "$missing" ]; then
+              echo "::warning::#$num: no dispatched job reports the required check(s) $missing, so it stays blocked. Is a workflow missing from AUTOMERGE_DISPATCH?"
+            fi
 
-          for wf in $DISPATCH; do
-            why=$(check "$REPO" ".github/workflows/$wf" "$head" 0 full)   # the copy the dispatched run will execute
-            if [ -n "$why" ]; then
-              echo "::error::#$num: not dispatching: $why on the updated branch."
+            live=$(gh pr view "$num" --repo "$REPO" --json headRefOid --jq .headRefOid)
+            if [ "$live" != "$sha" ]; then
+              echo "::notice::#$num: its head moved while the checks ran; not reporting on the old commit."
+              return 0
+            fi
+            posted=$(gh api "repos/$REPO/commits/$sha/status?per_page=100" --jq '[.statuses[] | {name: .context, state}]')
+            while IFS=$'\t' read -r state name url; do
+              [ -n "$name" ] || continue
+              gh api -X POST "repos/$REPO/statuses/$sha" -f state="$state" -f context="$name" -f target_url="$url" \
+                -f description="Result of the dispatched run on this commit" --silent </dev/null
+            done < <(jq -r --argjson p "$posted" '.[] | {name, state} as $r | select(any($p[]; . == $r) | not) | [.state, .name, .url] | @tsv' <<<"$results")
+            echo "::notice::#$num: reported on ${sha:0:7}: $(jq -r 'map("\(.name) = \(.conclusion)") | join(", ")' <<<"$results")"
+          }
+
+          deadline=$((SECONDS + MAX_MINUTES * 60))
+          handled='[]'   # PRs already taken in this run: each is updated at most once
+          unknown=0
+          first=true
+          while [ "$first" = true ] || [ "$SECONDS" -lt "$deadline" ]; do
+            first=false
+            # Let an auto-merge that a finished check unblocked actually land.
+            sleep "$SETTLE_SECONDS"
+            stop_if_frozen
+            prs=$(gh pr list --repo "$REPO" --author app/dependabot --state open --limit 50 \
+                    --json number,headRefName,headRefOid,createdAt,mergeStateStatus,autoMergeRequest,statusCheckRollup \
+                    --jq '[.[] | select(.autoMergeRequest != null)]')
+            prs=$(jq -c --argjson h "$handled" 'map(select(.number as $n | any($h[]; . == $n) | not)) | sort_by(.createdAt)' <<<"$prs")
+
+            # GitHub recomputes this after every merge; give it a moment.
+            if jq -e 'any(.[]; .mergeStateStatus == "UNKNOWN")' <<<"$prs" >/dev/null && [ "$unknown" -lt 5 ]; then
+              unknown=$((unknown + 1)); sleep "$POLL_SECONDS"; continue
+            fi
+
+            # First, a PR an earlier run updated but did not finish reporting. Its
+            # head is a merge commit GitHub made for this workflow.
+            resumed=false
+            while read -r num branch sha; do
+              [ -n "$num" ] || continue
+              ours=$(gh api "repos/$REPO/commits/$sha" --jq '.author.login == "github-actions[bot]" and (.parents | length) == 2')
+              [ "$ours" = true ] || continue
+              handled=$(jq -c --argjson n "$num" '. + [$n]' <<<"$handled")
+              run_and_report "$num" "$branch" "$sha"
+              resumed=true
+              break
+            done < <(jq -r '.[] | select(.mergeStateStatus == "BLOCKED") | "\(.number) \(.headRefName) \(.headRefOid)"' <<<"$prs")
+            [ "$resumed" = true ] && continue
+
+            # Busy: checks still running, or BLOCKED with nothing failed yet (its
+            # runs not registered). A PR whose required checks failed is BLOCKED
+            # too, but must not hold up the queue.
+            busy=$(jq -r '[.[] | select(.mergeStateStatus != "BEHIND")
+                                 | ([.statusCheckRollup[]?] ) as $c
+                                 | select(
+                                     ([$c[] | select(.status == "IN_PROGRESS" or .status == "QUEUED" or .status == "PENDING" or .state == "PENDING")] | length > 0)
+                                     or (.mergeStateStatus == "BLOCKED" and ([$c[] | select(.conclusion == "FAILURE" or .conclusion == "CANCELLED" or .conclusion == "TIMED_OUT" or .conclusion == "ACTION_REQUIRED" or .state == "FAILURE" or .state == "ERROR")] | length == 0)))
+                                 | .number] | map("#\(.)") | join(" ")' <<<"$prs")
+            if [ -n "$busy" ]; then
+              echo "::notice::Waiting: $busy still has checks running."
+              exit 0
+            fi
+
+            next=$(jq -r '[.[] | select(.mergeStateStatus == "BEHIND")] | .[0] // empty
+                          | "\(.number) \(.headRefName) \(.headRefOid)"' <<<"$prs")
+            if [ -z "$next" ]; then
+              echo "::notice::No auto-merge PR is behind."
+              exit 0
+            fi
+            read -r num branch sha <<<"$next"
+            handled=$(jq -c --argjson n "$num" '. + [$n]' <<<"$handled")
+
+            gh api -X PUT "repos/$REPO/pulls/$num/update-branch" -f expected_head_sha="$sha" --silent
+            for _ in $(seq 1 24); do
+              head=$(gh pr view "$num" --repo "$REPO" --json headRefOid --jq .headRefOid)
+              [ "$head" != "$sha" ] && break
+              sleep 5
+            done
+            if [ "$head" = "$sha" ]; then
+              echo "::error::#$num: the branch update did not land within two minutes."
               exit 1
             fi
+            echo "::notice::#$num updated to ${head:0:7}; running $DISPATCH on $branch."
+            run_and_report "$num" "$branch" "$head"
           done
-          for wf in $DISPATCH; do
-            gh workflow run "$wf" --repo "$REPO" --ref "$branch"
-          done
-          echo "::notice::#$num updated to ${head:0:7} and $DISPATCH dispatched on $branch. Auto-merge completes when the required checks pass."
+          echo "::notice::Out of time; the next run continues with the queue."
