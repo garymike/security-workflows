@@ -82,6 +82,13 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Existing callers are untouched; this only changes what new ones copy.
 
 ### Fixed
+- **The Dependabot guard no longer ends the run when a workflow passes it.** `check()` returned 1
+  after approving any workflow that calls a reusable workflow, and `set -e` turned that into a silent
+  exit. Since `c585f10`, `dependabot-keep-current.yml` failed on every run that got as far as the
+  guard, so no PR branch was updated; `dependabot-automerge.yml` would have failed the same way on an
+  Actions update to a safe workflow. It failed closed: nothing merged that should not have, and the
+  freeze, which runs first, still worked. `tests/test-dependabot-workflows.sh` now runs both real
+  scripts start to finish on every PR that changes them.
 - **`tool-bump.yml` no longer rewrites `automated/tool-bumps` while a PR is open on it.** A
   force-push from the job onto an open PR is a `pull_request` event by `github-actions[bot]`,
   which GitHub holds at `action_required`. The required check never reported and the PR sat
