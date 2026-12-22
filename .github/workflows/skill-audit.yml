@@ -215,7 +215,7 @@ jobs:
       - name: Upload test-file gate SARIF to code scanning
         id: code_scanning
         if: ${{ always() && inputs.upload-sarif && steps.audit.outputs.sarif == 'true' }}
-        uses: github/codeql-action/upload-sarif@f58f0d11ebf5dedd870fab2f999275f7602cfa46 # codeql-bundle-v2.26.0
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: out/gate.sarif
           category: skill-testfile-gate
