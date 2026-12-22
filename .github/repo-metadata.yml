@@ -4,8 +4,11 @@
 #
 # visibility: public | private
 # purpose: free-text description of what this repo is for
+# automerge: tested | scanned | manual. Which Dependabot PRs auto-merge once the
+#   required checks pass. manual here: every other repo runs these workflows, so a person merges each change.
 
 visibility: public
+automerge: manual
 purpose: >
   A security-engineering platform: reusable GitHub Actions workflows
   (security-scan, security-audit, gha-security, skill-audit) over a layered set of
