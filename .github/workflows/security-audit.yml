@@ -163,12 +163,45 @@ jobs:
             *)   echo "::notice::Branch protection: no usable answer from the API; not scored" ;;
           esac
 
+      # GitHub shows the policy from the repository itself (root, .github/ or docs/). When there
+      # is none, it shows the default one from the owner's public `.github` repository. Either
+      # gives a reporter somewhere to go, so either passes. A private `.github` repository
+      # supplies no defaults, so it does not count even when the token can read it.
+      # Same rules as the step of the same purpose in security-scan.yml;
+      # tests/test-security-md-check.sh runs both.
       - name: Check SECURITY.md
         run: |
-          if [ -f SECURITY.md ] || [ -f .github/SECURITY.md ]; then
+          . "$RUNNER_TEMP/audit.sh"
+          OWNER="$GITHUB_REPOSITORY_OWNER"
+          MISSING="SECURITY.md is missing. Add one here, or a default one in a public $OWNER/.github repository, to define your vulnerability disclosure process."
+          UNKNOWN="SECURITY.md: none in this repository, and no usable answer from the API about a default in $OWNER/.github; not scored"
+          if [ -f SECURITY.md ] || [ -f .github/SECURITY.md ] || [ -f docs/SECURITY.md ]; then
             echo "SECURITY.md: present"
           else
-            echo "::warning::SECURITY.md is missing — add one to define your vulnerability disclosure process"
+            case "$(http_code "repos/$OWNER/.github")" in
+              200)
+                VISIBILITY=$(gh api "repos/$OWNER/.github" --jq '.visibility' 2>/dev/null || true)
+                FOUND=""
+                UNREAD=""
+                for p in .github/SECURITY.md SECURITY.md docs/SECURITY.md; do
+                  case "$(http_code "repos/$OWNER/.github/contents/$p")" in
+                    200) FOUND="$p"; break ;;
+                    404) ;;
+                    *)   UNREAD=1 ;;
+                  esac
+                done
+                if [ -n "$FOUND" ] && [ "$VISIBILITY" = "public" ]; then
+                  echo "SECURITY.md: inherited from $OWNER/.github ($FOUND)"
+                elif [ -n "$FOUND" ] && [ -n "$VISIBILITY" ]; then
+                  echo "::warning::SECURITY.md: $OWNER/.github has one, but that repository is $VISIBILITY, and GitHub applies defaults only from a public one. Make it public, or add a SECURITY.md here."
+                elif [ -n "$FOUND" ] || [ -n "$UNREAD" ]; then
+                  echo "::notice::$UNKNOWN"
+                else
+                  echo "::warning::$MISSING"
+                fi ;;
+              404) echo "::warning::$MISSING" ;;
+              *)   echo "::notice::$UNKNOWN" ;;
+            esac
           fi
 
       - name: Check visibility intent vs actual
