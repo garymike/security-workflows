@@ -112,8 +112,9 @@ also `match.fingerprint` in betterleaks' JSON report (`--output report.json`).
 lines move. Only list values that are not secret: the SHA-256 of a weak password can be guessed. A real
 credential has to be rotated, not listed.
 
-The scan does not read `.gitleaksignore`, because betterleaks dropped that file in 2.0. Keep yours only
-if you also run gitleaks itself, or if you pin `v1.6.0` or older, which still runs betterleaks 1.x.
+The scan does not read `.gitleaksignore`, because betterleaks dropped that file in 2.0. An older pin,
+`v1.6.0` included, still runs betterleaks 1.x and reads `.gitleaksignore` instead. Once you have moved,
+keep that file only if you also run gitleaks itself.
 
 ### What actually runs, and does my code leave the runner?
 
