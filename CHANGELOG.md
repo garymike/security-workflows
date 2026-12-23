@@ -25,6 +25,11 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `security-scan.yml`: the SECURITY.md step uses the job's read-only token for up to five GETs,
   and only when the repository has no policy file. Callers need no new permission.
 
+### Removed
+
+- This repository's own `SECURITY.md`. It inherits the policy from `garymike/.github`, which makes
+  its own CI the first live run of the inherited path in the check above.
+
 ---
 
 ## [1.8.0] - 2026-12-23
