@@ -220,3 +220,59 @@ jobs:
               echo "::error::Visibility mismatch — $METADATA declares '$INTENDED' but repo is '$ACTUAL'. Confirm this is intentional and update $METADATA if so."
             fi
           fi
+
+      # A wiki is a second git repository that publishes under this repository's name. It has
+      # no pull requests, no branch protection and no required checks, and a new repository
+      # starts with it on. So an enabled wiki has to be declared, like visibility: 'wiki:
+      # enabled' in repo-metadata.yml says the wiki is in use. Anything else means it should
+      # be off. The API cannot tell an empty wiki from a used one, which is why the
+      # declaration decides and not a guess.
+      - name: Check the wiki is off or declared
+        run: |
+          METADATA=".github/repo-metadata.yml"
+          ACTUAL=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.has_wiki' 2>/dev/null || true)
+          DECLARED=""
+          if [ -f "$METADATA" ]; then
+            DECLARED=$(grep -E '^wiki:' "$METADATA" | awk '{print $2}' | tr -d '"' | tr -d "'")
+          fi
+          case "$ACTUAL" in
+            true)
+              if [ "$DECLARED" = "enabled" ]; then
+                echo "Wiki: enabled, and $METADATA declares it in use"
+              else
+                echo "::warning::The wiki is enabled but $METADATA does not declare it in use. Turn it off (Settings, General, Features, Wikis), or add 'wiki: enabled' to $METADATA."
+              fi ;;
+            false)
+              if [ "$DECLARED" = "enabled" ]; then
+                echo "::warning::$METADATA declares 'wiki: enabled' but the wiki is off. Remove the line, or turn the wiki on."
+              else
+                echo "Wiki: disabled"
+              fi ;;
+            *) echo "::notice::Wiki: no usable answer from the API; not scored" ;;
+          esac
+
+      # A security policy usually sends a reporter to the Security tab's "Report a
+      # vulnerability" button. That button exists only while private vulnerability reporting
+      # is on, and it is a setting per repository that starts off. GitHub offers it on public
+      # repositories only, so a private one is not scored.
+      - name: Check private vulnerability reporting
+        run: |
+          . "$RUNNER_TEMP/audit.sh"
+          VISIBILITY=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.visibility' 2>/dev/null || true)
+          UNKNOWN="Private vulnerability reporting: no usable answer from the API; not scored"
+          case "$VISIBILITY" in
+            public)
+              CODE=$(http_code "repos/$GITHUB_REPOSITORY/private-vulnerability-reporting")
+              case "$CODE" in
+                200)
+                  case "$(gh api "repos/$GITHUB_REPOSITORY/private-vulnerability-reporting" --jq '.enabled' 2>/dev/null || true)" in
+                    true)  echo "Private vulnerability reporting: enabled" ;;
+                    false) echo "::warning::Private vulnerability reporting is off, so the Security tab has no 'Report a vulnerability' button for a policy to point to. Turn it on (Settings, Advanced Security, Private vulnerability reporting)." ;;
+                    *)     echo "::notice::$UNKNOWN" ;;
+                  esac ;;
+                403|404) echo "::notice::Private vulnerability reporting: not visible to this token (HTTP $CODE); not scored" ;;
+                *)       echo "::notice::$UNKNOWN" ;;
+              esac ;;
+            "") echo "::notice::$UNKNOWN" ;;
+            *)  echo "Private vulnerability reporting: not applicable ($VISIBILITY repository)" ;;
+          esac
