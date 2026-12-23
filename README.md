@@ -112,9 +112,9 @@ also `match.fingerprint` in betterleaks' JSON report (`--output report.json`).
 lines move. Only list values that are not secret: the SHA-256 of a weak password can be guessed. A real
 credential has to be rotated, not listed.
 
-The scan does not read `.gitleaksignore`, because betterleaks dropped that file in 2.0. An older pin,
-`v1.6.0` included, still runs betterleaks 1.x and reads `.gitleaksignore` instead. Once you have moved,
-keep that file only if you also run gitleaks itself.
+The scan does not read `.gitleaksignore`, because betterleaks dropped that file in 2.0. A pin to an
+older commit still runs betterleaks 1.x and reads `.gitleaksignore` instead. Once you have moved, keep
+that file only if you also run gitleaks itself.
 
 ### What actually runs, and does my code leave the runner?
 
@@ -140,9 +140,9 @@ cosign-signed before it is pushed. [`toolbox/`](toolbox/) builds them as a layer
 build `FROM` it by digest.
 
 Every third-party action in these workflows is pinned to a full commit SHA, with a trailing `# vX`
-comment recording the human-readable version. Pin your call to a release tag, or to a commit SHA
-for maximum safety: this repo's own action-pinning check treats `@vN` as unpinned, which is the
-honest position. See [ADR-0008](docs/adr/0008-versioning.md).
+comment recording the human-readable version. Pin your call the same way: this repo's own
+action-pinning check treats `@vN` as unpinned, which is the honest position. See
+[ADR-0008](docs/adr/0008-versioning.md).
 
 `build-toolbox.yml` runs the build weekly and on change. `dogfood-scan.yml` builds the whole stack
 from source and scans this repo with it, so the images are exercised by their own maintainer before
@@ -284,7 +284,7 @@ The [threat model](docs/threat-model.md) is the full coverage map with residual 
 ### How do I adopt it incrementally?
 
 Start with the two that need no configuration, then add the reusable ones you want. Add a
-`.github/workflows/security.yml`, pinned to a release tag (or a commit SHA for maximum safety):
+`.github/workflows/security.yml`, with the newest commit on `main` in place of `<SHA>`:
 
 ```yaml
 name: Security
@@ -314,17 +314,18 @@ jobs:
     permissions:
       contents: read
       packages: read      # pull the pinned scanner image from GHCR
-    uses: garymike/security-workflows/.github/workflows/security-scan.yml@v1.6.0
+    uses: garymike/security-workflows/.github/workflows/security-scan.yml@<SHA>
 
   audit:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     permissions:
       contents: read
-    uses: garymike/security-workflows/.github/workflows/security-audit.yml@v1.6.0
+    uses: garymike/security-workflows/.github/workflows/security-audit.yml@<SHA>
 ```
 
-`@v1.6.0` is the current release; a moving `@v1` tag tracks the latest 1.x. The scanner images are
-published publicly on GHCR, so any caller can pull them.
+Don't use `v1.6.0`, the last release, or the `v1` tag that points to it. They run the newest scanner
+image with a command that betterleaks 2.x no longer accepts, so their secret scan fails without
+scanning anything. The images are published publicly on GHCR, so any caller can pull them.
 
 Or use [garymike/repo-template](https://github.com/garymike/repo-template) when creating new repos;
 it ships with this pre-wired.
