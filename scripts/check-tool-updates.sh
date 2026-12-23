@@ -99,6 +99,7 @@ check zizmor          "$(pinned zizmor)"          "$(pypi_latest zizmor)"
 check actionlint      "$(pinned actionlint)"      "$(gh_latest rhysd/actionlint)"
 check semgrep         "$(pinned semgrep)"         "$(pypi_latest semgrep)"
 check checkov         "$(pinned checkov)"         "$(pypi_latest checkov)"
+check trivy           "$(pinned trivy)"           "$(gh_latest aquasecurity/trivy)"
 
 # SkillSpector: a hard check, like every other tool, against the latest RELEASE.
 #

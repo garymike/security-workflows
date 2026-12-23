@@ -82,6 +82,19 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Existing callers are untouched; this only changes what new ones copy.
 
 ### Fixed
+- **The Python base image is current again.** All six images were still built on the 2026-10-06 build
+  of `python:3.14-slim-bookworm` (Python 3.14.8), so they lacked the Python and Debian fixes since.
+  Dependabot checks this pin every week and proposes nothing: its log says #111, the 3.15 bump,
+  "already exists", although it closed that PR on 2026-11-26. Moved by hand to the 2026-12-19 build
+  (3.14.11). Until the base can move to 3.15, this pin has to be refreshed by hand.
+- **Trivy's version is pinned and watched.** `trivy-action` installs its own default Trivy unless
+  told otherwise, so the publish gate and the dogfood scan ran v0.70.0 from April while v0.77.0 was
+  out, and nothing reported it. The version now lives in `toolbox/tools.lock`, the workflows read it
+  from there, and the drift check and the weekly bump cover it.
+- **`ai-review.yml` no longer defaults to a retired model.** `claude-opus-4-1-20250805` was retired
+  on 2026-08-05, and requests to it fail. The pinned action also tested API access with a model
+  retired in February, and turned its false-positive filter off when that test failed. The default
+  is now `claude-opus-5-6`, and the action pin moves to the upstream commit that fixed the test.
 - **`dependabot-keep-current.yml` now gets an updated PR to merge.** It updated a behind PR and
   dispatched its checks, but GitHub does not count the checks of a `workflow_dispatch` run towards
   required checks, so the PR stayed `BLOCKED` with everything green, and held up the PRs behind it

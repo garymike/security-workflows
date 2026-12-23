@@ -72,9 +72,16 @@ jobs:
       - name: Gate proof-fixture (gate blocks dev-exec malice / clears benign) — blocking
         run: bash tests/gate-proof.sh skill-audit-toolbox:ci
 
+      # trivy-action installs its own default Trivy, which lags behind Trivy's releases, so
+      # the version comes from tools.lock, where the drift check and the weekly bump see it.
+      - name: Read the pinned Trivy version
+        id: trivy
+        run: awk '$1 == "trivy" { print "version=v" $2; found = 1 } END { exit !found }' toolbox/tools.lock >> "$GITHUB_OUTPUT"
+
       - name: Image CVE scan (Trivy on the base) — blocking (fixable CRITICAL)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          version: ${{ steps.trivy.outputs.version }}
           image-ref: security-toolbox-base:ci
           severity: CRITICAL
           ignore-unfixed: true

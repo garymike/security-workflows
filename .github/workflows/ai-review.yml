@@ -20,7 +20,7 @@ on:
       claude-model:
         description: 'Claude model for the review'
         type: string
-        default: 'claude-opus-4-1-20250805'
+        default: 'claude-opus-5-6'
       comment-pr:
         description: 'Post findings as inline PR comments'
         type: boolean
@@ -77,7 +77,7 @@ jobs:
 
       - name: Claude security review
         id: review
-        uses: anthropics/claude-code-security-review@0c6a49f1fa56a1d472575da86a94dbc1edb78eda # main
+        uses: anthropics/claude-code-security-review@a0362462011c6751cb518d56f8343738fa10e960 # main
         with:
           claude-api-key: ${{ secrets.claude-api-key }}
           claude-model: ${{ inputs.claude-model }}
