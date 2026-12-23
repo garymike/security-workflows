@@ -85,12 +85,23 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   with these checks, the push after a squash merge re-scans the tree its PR just scanned.
   `push: main` stays in the template as a commented opt-in for repos that allow direct pushes.
   Existing callers are untouched; this only changes what new ones copy.
-- **betterleaks 1.10.1 to 2.0.3 in the images (#145).** 2.x replaces `dir` with `fs`, drops `--verbose`
-  and no longer reads `.gitleaksignore`. `toolbox-scan` and the dogfood scan use the new command.
-  They also pass `--validate=false --analyze=false`, because 2.x can send a credential it finds to
-  its provider. `security-scan.yml` still runs the pinned 1.10.1 image until its pin moves.
+- **betterleaks 1.10.1 to 2.0.3, in the images and in `security-scan.yml` (#145).** 2.x replaces `dir`
+  with `fs`, drops `--verbose` and no longer reads `.gitleaksignore`. Every command here passes
+  `--validate=false --analyze=false`, because 2.x can send a credential it finds to its provider.
+  `security-scan.yml` also gives the scan no network.
+  **Callers with a `.gitleaksignore` must act before they move their pin:** list the SHA-256 of each
+  harmless value in `.betterleaks-values`, or the scan fails on it. 2.x can also flag values that 1.x
+  did not. The README explains the file.
+  **The secret scan in `v1.6.0` and `@v1` no longer works.** They pull `security-toolbox-base:latest`,
+  not a digest, and run the 1.x command on it, so they fail without scanning since the 2.0.3 image was
+  published. Pin a commit from `main` until the next release.
+- **All five image pins moved** to the build that carries betterleaks 2.0.3, SkillSpector 2.14.0 and the
+  refreshed Python base image.
 
 ### Fixed
+- **The README setup example pins a commit and no longer passes `secrets: inherit`.** It named
+  `v1.6.0`, whose secret scan no longer works (see Changed). Neither workflow in it needs a secret, so
+  `inherit` handed them every secret in the caller's repo for nothing.
 - **The Python base image is current again.** All six images were still built on the 2026-10-06 build
   of `python:3.14-slim-bookworm` (Python 3.14.8), so they lacked the Python and Debian fixes since.
   Dependabot checks this pin every week and proposes nothing: its log says #111, the 3.15 bump,

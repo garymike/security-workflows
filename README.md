@@ -95,11 +95,33 @@ The distinction matters more than it looks: everything that blocks by default is
 documented gap and a CI proof fixture behind it. Everything else defers to you, because it is
 scanning a surface where the field already has good judgment and you have context this repo does not.
 
+### What do I do with a false positive in the secret scan?
+
+Put the SHA-256 of the value in a `.betterleaks-values` file in the root of your repo, one per line,
+with a comment that says why it is harmless:
+
+```text
+# Made-up key in the parser tests ("not-a-real-key").
+fa77d7bdb2ae64fbd28ade4f475e5c77621de81da3fa672f5b5e1699cf2b18d0
+```
+
+`printf %s 'not-a-real-key' | sha256sum` prints that hash. For a value that is awkward to type, it is
+also `match.fingerprint` in betterleaks' JSON report (`--output report.json`).
+
+`security-scan.yml` then ignores that value anywhere in the repo, so the entry keeps working when
+lines move. Only list values that are not secret: the SHA-256 of a weak password can be guessed. A real
+credential has to be rotated, not listed.
+
+The scan does not read `.gitleaksignore`, because betterleaks dropped that file in 2.0. A pin to an
+older commit still runs betterleaks 1.x and reads `.gitleaksignore` instead. Once you have moved, keep
+that file only if you also run gitleaks itself.
+
 ### What actually runs, and does my code leave the runner?
 
 Static analysis in a container, on the runner, with no egress required by the scanners themselves.
 The scanners run from digest-pinned toolbox images pulled from GHCR; your source is bind-mounted in
-and the findings come back out as SARIF.
+and the findings come back out as SARIF. The secret scan runs with no network at all, because
+betterleaks 2.x is able to check a credential it finds with the provider that issued it.
 
 Two honest exceptions. `codeql.yml` uploads results to GitHub code scanning, which is the point of
 it. `ai-review.yml` sends the PR diff to Anthropic's API, which is why it is opt-in, needs a
@@ -118,9 +140,9 @@ cosign-signed before it is pushed. [`toolbox/`](toolbox/) builds them as a layer
 build `FROM` it by digest.
 
 Every third-party action in these workflows is pinned to a full commit SHA, with a trailing `# vX`
-comment recording the human-readable version. Pin your call to a release tag, or to a commit SHA
-for maximum safety: this repo's own action-pinning check treats `@vN` as unpinned, which is the
-honest position. See [ADR-0008](docs/adr/0008-versioning.md).
+comment recording the human-readable version. Pin your call the same way: this repo's own
+action-pinning check treats `@vN` as unpinned, which is the honest position. See
+[ADR-0008](docs/adr/0008-versioning.md).
 
 `build-toolbox.yml` runs the build weekly and on change. `dogfood-scan.yml` builds the whole stack
 from source and scans this repo with it, so the images are exercised by their own maintainer before
@@ -155,8 +177,8 @@ Three inputs trim the bill further on a private repo:
   question.
 - `secret-scan: false` (`security-scan.yml`) skips betterleaks when the caller already gates every
   change on an equivalent scan, for example gitleaks in pre-commit plus a full-history scan in its
-  own CI, reading the same `.gitleaksignore`. The action-pinning and SECURITY.md checks still run,
-  and the job summary says the scan was skipped rather than reporting zero findings.
+  own CI. The action-pinning and SECURITY.md checks still run, and the job summary says the scan was
+  skipped rather than reporting zero findings.
 - `skip-frameworks` (`iac-security.yml`) drops Checkov frameworks that something stricter already
   covers, for example `kubernetes,helm`. The names are Checkov's own, and a wrong one fails the job.
   Checkov has no Docker Compose framework, so it cannot be skipped to defer to a compose policy.
@@ -262,7 +284,7 @@ The [threat model](docs/threat-model.md) is the full coverage map with residual 
 ### How do I adopt it incrementally?
 
 Start with the two that need no configuration, then add the reusable ones you want. Add a
-`.github/workflows/security.yml`, pinned to a release tag (or a commit SHA for maximum safety):
+`.github/workflows/security.yml`, with the newest commit on `main` in place of `<SHA>`:
 
 ```yaml
 name: Security
@@ -292,19 +314,18 @@ jobs:
     permissions:
       contents: read
       packages: read      # pull the pinned scanner image from GHCR
-    uses: garymike/security-workflows/.github/workflows/security-scan.yml@v1.6.0
-    secrets: inherit
+    uses: garymike/security-workflows/.github/workflows/security-scan.yml@<SHA>
 
   audit:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     permissions:
       contents: read
-    uses: garymike/security-workflows/.github/workflows/security-audit.yml@v1.6.0
-    secrets: inherit
+    uses: garymike/security-workflows/.github/workflows/security-audit.yml@<SHA>
 ```
 
-`@v1.6.0` is the current release; a moving `@v1` tag tracks the latest 1.x. The scanner images are
-published publicly on GHCR, so any caller can pull them.
+Don't use `v1.6.0`, the last release, or the `v1` tag that points to it. They run the newest scanner
+image with a command that betterleaks 2.x no longer accepts, so their secret scan fails without
+scanning anything. The images are published publicly on GHCR, so any caller can pull them.
 
 Or use [garymike/repo-template](https://github.com/garymike/repo-template) when creating new repos;
 it ships with this pre-wired.
@@ -315,7 +336,7 @@ it ships with this pre-wired.
 
 | Workflow | Call style | What it does | Notes |
 |---|---|---|---|
-| `security-scan.yml` | push / PR | Secret scanning (betterleaks from the pinned image), unpinned-action detection, SECURITY.md presence | `fail-on-findings` input; `secret-scan: false` skips betterleaks only. The potential-secret count goes to the job summary; details stay in the log, redacted |
+| `security-scan.yml` | push / PR | Secret scanning (betterleaks from the pinned image), unpinned-action detection, SECURITY.md presence | `fail-on-findings` input; `secret-scan: false` skips betterleaks only. [False positives](#what-do-i-do-with-a-false-positive-in-the-secret-scan) go in `.betterleaks-values`. The potential-secret count goes to the job summary; details stay in the log, redacted |
 | `security-audit.yml` | schedule | Repo settings: Dependabot alerts and auto-fix, Actions default permissions, delete-branch-on-merge, branch protection (rulesets or classic), SECURITY.md, declared vs actual visibility | Weekly is a sensible default. The four admin-only checks need repository `Administration: read`, which `GITHUB_TOKEN` cannot carry; without the optional `admin-token` secret they report a notice, not a verdict |
 | `gha-security.yml` | `workflow_call` | Audits the caller's Actions workflows with `gha-toolbox`: zizmor (expression and template injection, excessive permissions, unpinned actions) plus actionlint (syntax and embedded shell via shellcheck) | Per-tool issue counts in the job summary and the annotation |
 | `skill-audit.yml` | `workflow_call` | SkillSpector for the agent-execution surface, plus the first-party `skill-testfile-gate` for the developer-execution and config-injection surfaces. Two layers: presence (inventory) and malice (a Semgrep rule pack that blocks and emits SARIF) | **Blocks.** Needs `security-events: write` and `packages: read`. Gate SARIF retained as the `skill-audit-sarif` artifact where it is not uploaded; gate finding count in the job summary. See the [walkthrough](docs/gecko-vector-walkthrough.md) |

@@ -135,19 +135,22 @@ jobs:
           # betterleaks 1.6.1 -> 1.8.1 (#64) added the generic-password and
           # generic-credential-uri rules and turned green repos red overnight.
           # Bump this deliberately, alongside toolbox/tools.lock.
-          IMAGE: ghcr.io/garymike/security-workflows/security-toolbox-base@sha256:61553e388c3a3476f9659fb2c84c3c633c58e8eb9ea64d8f8f63c4cfb1218de7
+          IMAGE: ghcr.io/garymike/security-workflows/security-toolbox-base@sha256:154456c1bb8154e9eb976dbd89af4c32fcd353c54f59bf73660fd22ce274868c
           FAIL: ${{ inputs.fail-on-findings }}
         run: |
           set -uo pipefail
           docker pull "$IMAGE"
-          # Scan "." rather than "/src". betterleaks derives finding fingerprints
-          # from the scan root as given, so an absolute root yields absolute
-          # fingerprints (/src/path/file.yml:rule:12). Those can never match a
-          # committed .gitleaksignore, which is written relative to the repo
-          # root -- so with an absolute root the ignore file silently does
-          # nothing for every caller. The working directory is already /src.
-          # --verbose prints rule, path, line and a redacted excerpt, so a
-          # failure says what to look at. --redact keeps values out of the log.
+          # Each finding prints its rule, path, line and a redacted excerpt, so a failure
+          # says what to look at. --redact keeps values out of the log. Never add -v: since
+          # 2.0 it validates each find, which sends the credential to its provider. The two
+          # =false flags stop an environment variable from turning that on, and the scan
+          # gets no network either way.
+          #
+          # 2.x reads no ignore file by itself and fails if a named one is missing, so
+          # .betterleaks-values is passed only when the caller has it. It lists the SHA-256
+          # of values that are not secret, so an entry survives edits that move lines.
+          ignore=()
+          if [ -f .betterleaks-values ]; then ignore=(--ignore-file .betterleaks-values); fi
           #
           # The output is tee'd so the count can reach the job summary, where a
           # reviewer sees it without opening the log. Only the count goes there:
@@ -156,7 +159,8 @@ jobs:
           # pipefail makes rc betterleaks's own exit code, not tee's.
           report="$RUNNER_TEMP/betterleaks.txt"
           rc=0
-          docker run --rm -v "$PWD:/src:ro" -w /src "$IMAGE"                betterleaks dir . --no-banner --redact --verbose 2>&1 | tee "$report" || rc=$?
+          docker run --rm --network none -v "$PWD:/src:ro" -w /src "$IMAGE" \
+            betterleaks fs . --no-banner --redact --validate=false --analyze=false "${ignore[@]}" 2>&1 | tee "$report" || rc=$?
           # betterleaks ends with a log line "<time> WRN leaks found: N" (exit 1) or
           # "<time> INF no leaks found" (exit 0). Its report echoes excerpts of the
           # scanned files, which a fork PR controls, so the match is anchored to that
@@ -175,13 +179,13 @@ jobs:
             fi
             if [ "$rc" -ne 0 ]; then
               echo ""
-              echo "Details are in the job log, redacted. A false positive goes in \`.gitleaksignore\` in this repo."
+              echo "Details are in the job log, redacted. If the value is not secret, add its SHA-256 to \`.betterleaks-values\` in this repo."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$rc" -eq 0 ]; then
             echo "betterleaks: no secrets found."
           else
-            echo "::error::betterleaks reported ${count:-an unknown number of} potential secret(s). Review the findings above; if one is a false positive, add its fingerprint to .gitleaksignore in the caller repo."
+            echo "::error::betterleaks reported ${count:-an unknown number of} potential secret(s). Review the findings above; if a value is not secret, add its SHA-256 to .betterleaks-values in the caller repo (printf %s VALUE | sha256sum)."
             if [ "$FAIL" = "true" ]; then exit 1; fi
             echo "::warning::continuing (fail-on-findings=false)."
           fi
