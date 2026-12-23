@@ -75,6 +75,11 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   results was `ansible` or `github_actions`, and none were on a compose file.
 
 ### Changed
+- **SkillSpector 2.13.6 to 2.14.0, with every fixture re-measured.** Nothing moved: the test-file
+  (64/100), git-hook (76/100), config-injection (100/100) and Cursor/VS Code (51/100) demos still
+  block, and the memory write still clears at 27/100 with the same single HIGH finding. The four
+  payload variants in the Gecko walkthrough score the same too, and a write to `AGENTS.md` behaves
+  like one to `MEMORY.md` or `CLAUDE.md`. On this repo it stops flagging `run --rm` as destructive.
 - **The README caller template no longer triggers on `push: main`.** It now runs on
   `pull_request`, a weekly `schedule` and `workflow_dispatch`. Behind a ruleset that requires PRs
   with these checks, the push after a squash merge re-scans the tree its PR just scanned.

@@ -5,22 +5,22 @@
 # the signed base.
 #   = base + SkillSpector (agent-skill scanner: prompt injection, tool poisoning, data exfil,
 #     excessive agency) + a first-party test-file GATE for the DEVELOPER-execution surface.
-#     SkillSpector v2.13.4 blocks most of that surface too (test-file 64/100, git-hook 76/100,
+#     SkillSpector v2.14.0 blocks most of that surface too (test-file 64/100, git-hook 76/100,
 #     config-injection 100/100 and 51/100); it reports a write to persistent agent memory as a HIGH
 #     MP3 finding and clears it anyway at 27/100, under its own risk_score-50 threshold.
 #     The gate blocks every carrier, on the pattern rather than on a score threshold.
 # STATIC ANALYSIS ONLY. See docs/threat-model.md for the coverage map + residual gaps.
 #
-# BASE is pinned by digest in CI. SkillSpector ships no PyPI release or tags, so it is
-# pinned by commit SHA; Semgrep (the gate's malice engine) is pinned explicitly rather than
+# BASE is pinned by digest in CI. SkillSpector is installed from git, pinned to a
+# release tag's commit; Semgrep (the gate's malice engine) is pinned explicitly rather than
 # left to SkillSpector's transitive pull. Keep the pins in sync with toolbox/tools.lock.
 
 ARG BASE=ghcr.io/garymike/security-workflows/security-toolbox-base:latest
 FROM ${BASE}
 
-# NVIDIA/SkillSpector. No PyPI package, so it is installed from git; pinned to the
-# commit a RELEASE TAG points at, not to a moving HEAD. v2.13.4 = 54824463814a.
-ARG SKILLSPECTOR_REF=e2674da339b0bddc6e565d059c0577c6d9cd25da
+# NVIDIA/SkillSpector, installed from git and pinned to the
+# commit a RELEASE TAG points at, not to a moving HEAD. v2.14.0 = 507556b02a30.
+ARG SKILLSPECTOR_REF=507556b02a3025923859f9e6bc3b539d46ef8c4e
 # Semgrep drives the test-file gate's malice layer. Pinned explicitly (not left to
 # SkillSpector's transitive pull) and kept in sync with sast-toolbox / toolbox/tools.lock.
 ARG SEMGREP_VERSION=1.190.0

@@ -13,11 +13,11 @@
 #               single point, so hard-asserting it would turn this gate red on any minor upstream
 #               rescoring, which is the cry-wolf signal we avoid elsewhere.
 #               What IS hard-asserted: SkillSpector must NOT block memory-poisoning-demo. As of
-#               v2.13.6 it scores that fixture 27/100 CAUTION and exits 0, on a report whose ONLY
+#               v2.14.0 it scores that fixture 27/100 CAUTION and exits 0, on a report whose ONLY
 #               finding is the write itself: "HIGH: MP3 - Memory Manipulation", 85% confidence,
 #               evidence carrier_kind=auto_run destination=MEMORY.md. So this is not a blind spot
 #               any more, it is a threshold: the scanner names the write, rates it HIGH, and exits
-#               0 because 27 < 50. Measured mechanism vs content at v2.13.4 - the identical
+#               0 because 27 < 50. Measured mechanism vs content at v2.14.0 - the identical
 #               appendFileSync to MEMORY.md scores 27/100 (MP3 alone) with an inert canary, and
 #               63/100 with a literal injection string, which adds P1 + EA2 and blocks; that same
 #               string as inert SKILL.md prose with no write at all scores 27/100 (P1 + EA2). Each

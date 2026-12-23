@@ -77,7 +77,7 @@ Cite entries by their tag (e.g. **[SkillCloak]**) in prose; link back here for t
 ## Tools & standards
 
 - **[SkillSpector]** NVIDIA, the skill scanner this project pairs the gate with. It scans the bundled
-  surface and gates on exit code (exit 1 above `risk_score` 50). As of v2.13.4 it blocks four of our five
+  surface and gates on exit code (exit 1 above `risk_score` 50). As of v2.14.0 it blocks four of our five
   malicious fixtures (test-file 64/100, git-hook 76/100, Claude config-injection 100/100, Cursor/VS Code
   51/100) and clears the fifth, a write to persistent agent memory, at 27/100 `CAUTION`. Two of those
   numbers moved because upstream closed a gap. The `.husky/` carrier used to score 28/100 and pass; v2.11
