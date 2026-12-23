@@ -48,19 +48,19 @@ SemVer, mirroring the process documented for `garymike/skills`:
 
 1. In a release PR, roll `CHANGELOG.md` `[Unreleased]` to `[X.Y.Z]` with a date, and move the `rev:`
    examples in `README.md`, `docs/local-runner.md` and `.pre-commit-hooks.yaml` to `vX.Y.Z`.
-2. Merge that PR with a merge commit, not a squash: `gh pr merge <number> --merge`.
-3. Tag the PR's last commit, annotated and signed: `git tag -s vX.Y.Z -m vX.Y.Z <commit>`. Move the
-   major tag (`git tag -f vN vX.Y.Z`).
-4. Push tags, then `gh release create vX.Y.Z --notes-file <that CHANGELOG section>`.
+2. Merge it, then tag the commit it left on `main`, annotated and signed:
+   `git tag -s vX.Y.Z -m vX.Y.Z <commit>`. Move the major tag (`git tag -f vN vX.Y.Z`).
+3. Push tags, then `gh release create vX.Y.Z --notes-file <that CHANGELOG section>`.
+4. Merge another PR within 7 days, so the release is no longer the newest commit on `main`. The weekly
+   tool bump usually does this.
 
-The merge commit keeps the release commit from being the newest one on `main`. That matters to callers
-that pin a commit and let Dependabot move the pin:
+Step 4 is for callers that pin a commit and let Dependabot move the pin:
 
 - A pin to a commit without a version tag follows `main`.
-- A pin to a release commit moves only to the next release. If that commit were the newest one on
-  `main`, callers that follow `main` would land on it and miss every change until the next release.
-- Dependabot counts a caller's `cooldown` from the newest release. For that long after a release, it
-  moves no pin to this repo.
+- A pin to a release commit moves only to the next release. A caller that follows `main` and lands on a
+  release misses every change until the next one.
+- Dependabot counts a caller's `cooldown` (7 days in the live repos) from the newest release. Until it
+  ends, Dependabot moves no pin to this repo.
 
 ## Design docs
 
