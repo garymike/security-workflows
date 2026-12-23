@@ -8,6 +8,23 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `tests/test-security-md-check.sh` and `security-md-check-tests.yml`: run the real step from both
+  workflows against a fake `gh` (26 cases), so the two cannot drift apart.
+
+### Changed
+
+- `security-scan.yml` and `security-audit.yml`: the SECURITY.md check now passes when the repository
+  has no policy of its own but inherits the default one from the owner's public `.github` repository,
+  which is what GitHub shows a reporter in that case. Before, a repository that relied on the default
+  was warned on every run. A `.github` repository that is not public does not count, because GitHub
+  takes no defaults from it. When the API gives no usable answer the check reports a notice and
+  scores nothing.
+- The same check now also accepts `docs/SECURITY.md`, the third place GitHub reads a policy from.
+- `security-scan.yml`: the SECURITY.md step uses the job's read-only token for up to five GETs,
+  and only when the repository has no policy file. Callers need no new permission.
+
 ---
 
 ## [1.8.0] - 2026-12-23
