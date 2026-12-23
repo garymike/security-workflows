@@ -5,7 +5,7 @@
 # name             version   source                              purpose
 #
 # --- security-toolbox-base (generic spine, shared by every domain image) ---
-betterleaks        1.10.1    github:betterleaks/betterleaks      # secret scanning (drop-in gitleaks successor)
+betterleaks        2.0.3     github:betterleaks/betterleaks      # secret scanning (by gitleaks' author)
 trufflehog         3.100.2   github:trufflesecurity/trufflehog   # verified-secret scanning
 osv-scanner        2.8.0     github:google/osv-scanner           # dependency CVEs
 syft               1.58.0    github:anchore/syft                 # SBOM generation

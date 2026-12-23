@@ -49,7 +49,8 @@ runs:
           echo "::group::$s"
           case "$s" in
             betterleaks|gitleaks)
-              run betterleaks dir "/work/$SCAN_PATH" --no-banner --redact || rc=$? ;;
+              # Never pass -v: since 2.0 it validates each find, which sends it to its provider.
+              run betterleaks fs "/work/$SCAN_PATH" --no-banner --redact --validate=false --analyze=false || rc=$? ;;
             trufflehog)
               run trufflehog filesystem "/work/$SCAN_PATH" --only-verified --fail || rc=$? ;;
             osv-scanner)

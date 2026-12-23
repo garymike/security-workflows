@@ -8,7 +8,7 @@ forgotten.
 
 | Tool | Status | Image / use | Rationale | Revisit trigger |
 |---|---|---|---|---|
-| **betterleaks** | Adopted | base | Strong secrets coverage, MIT, checksum-verified, agent-friendly CLI; drop-in gitleaks successor | n/a |
+| **betterleaks** | Adopted | base | Strong secrets coverage, MIT, checksum-verified, agent-friendly CLI; by gitleaks' author, not a drop-in since 2.0 | n/a |
 | gitleaks | Replaced | n/a | Superseded by betterleaks (same author) | n/a |
 | **trufflehog** | Adopted | base | Complementary verified-secret depth (live provider validation) | If betterleaks' CEL validation fully subsumes it |
 | **osv-scanner** / **syft** | Adopted | base | Dependency CVEs / SBOM, still the best fit | n/a |
