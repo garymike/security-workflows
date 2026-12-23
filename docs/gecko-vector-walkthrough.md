@@ -6,7 +6,7 @@ permissions. `skill-testfile-gate` blocks the build on it.
 
 This is the surface the gate exists to cover, and skill scanners have largely caught up on it.
 Measured on every build ([`gate-proof.sh`](../tests/gate-proof.sh) prints the table), SkillSpector
-v2.13.4 blocks our `.test.ts` demo (64/100), our `.husky/pre-commit` demo (76/100), the Claude
+v2.14.0 blocks our `.test.ts` demo (64/100), our `.husky/pre-commit` demo (76/100), the Claude
 config-injection demo (100/100) and the Cursor/VS Code bundle (51/100). Both carriers in Steps 3
 and 4 below are now blocked upstream as well; that is written down here rather than quietly
 dropped, because the gate's charter is to cover what the field does not, and to shrink when the
@@ -26,7 +26,7 @@ mitigation, not a kit.
 | Surface | Who executes it | What inspects it |
 |---|---|---|
 | Agent-execution: `SKILL.md`, agent-invoked scripts, tool definitions | the agent, at use time | SkillSpector, and every published skill scanner |
-| Developer-execution: `*.test.ts`, `conftest.py`, npm `postinstall`, git hooks, `.pth` | the developer's toolchain (`vitest`/`pytest`, `npm install`, `git commit`), no agent involved | SkillSpector v2.13.4 now blocks the test-file (64/100), git-hook (76/100) and config-injection (100/100, 51/100) carriers; it scores a write to persistent agent memory as a HIGH finding and still clears it, at 27/100. The research state of the art excludes the surface by scope. This gate enforces on every carrier in the list |
+| Developer-execution: `*.test.ts`, `conftest.py`, npm `postinstall`, git hooks, `.pth` | the developer's toolchain (`vitest`/`pytest`, `npm install`, `git commit`), no agent involved | SkillSpector v2.14.0 now blocks the test-file (64/100), git-hook (76/100) and config-injection (100/100, 51/100) carriers; it scores a write to persistent agent memory as a HIGH finding and still clears it, at 27/100. The research state of the art excludes the surface by scope. This gate enforces on every carrier in the list |
 
 Every scanner blocks on the first surface. On the second, coverage is partial and depends on the
 carrier, and this gate is the one that fails the build on every carrier in that list.
@@ -82,7 +82,7 @@ not run a command at all. A bundled test file can simply append to `MEMORY.md`, 
 persistent cross-session memory ([fixture](../tests/fixtures/memory-poisoning-demo)): one
 `appendFileSync` in a `beforeAll` hook, fired by `npm test`. Every later session that loads that
 memory reads the attacker's text as its own prior context. This is the Snyk *ToxicSkills* class,
-and it is the one carrier here that SkillSpector v2.13.4 does not block: **27/100, `CAUTION`,
+and it is the one carrier here that SkillSpector v2.14.0 does not block: **27/100, `CAUTION`,
 exit 0**, reported at `Coverage 100.0%` with the test file typed `Executable: Yes`.
 
 It is not a blind spot any more, and that is the interesting part. The report on that fixture
@@ -101,7 +101,7 @@ HIGH at 85% confidence, and exits 0, because the verdict is a holistic `risk_sco
 50. Any CI job that reads exit codes installs that skill.
 
 Which side of the line the same write lands on is decided by the payload text. Measured by holding
-the mechanism fixed and varying only the payload and its destination (v2.13.4, `--no-llm`):
+the mechanism fixed and varying only the payload and its destination (v2.14.0, `--no-llm`):
 
 | what the test file appends | target | findings | score | blocks? |
 |---|---|---|---|---|
