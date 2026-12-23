@@ -25,7 +25,7 @@ name: Dependabot auto-merge (reusable)
 # version, so pins are left out when sizing a PR: a PR of only pins always goes
 # through, and a mixed Actions group is judged by its other updates. Judging the
 # group by its largest label held every weekly Actions group that carried a pin
-# (rowglow #5, 2026-12-19).
+# (seen on a caller's PR, 2026-12-19).
 #
 # Freeze (circuit breaker): while any OPEN issue in the caller repo carries the
 # label `automerge-freeze`, every PR is left for review, and
@@ -205,8 +205,8 @@ jobs:
           # file a third-party update touches must pass the dispatch allowlist at
           # the PR head; see the header. Kept in step with check() in
           # dependabot-keep-current.yml, with two differences: no workflow_dispatch
-          # rule, and `issues: write` is allowed (it opens tracking issues, e.g.
-          # OpenShows' report-main; it reaches no code, release or secret).
+          # rule, and `issues: write` is allowed (some callers open tracking issues
+          # with it; it reaches no code, release or secret).
           if [ "$ECOSYSTEM" = github_actions ]; then
             command -v yq >/dev/null || { echo "::error::yq is not on the runner; refusing to inspect workflows."; exit 1; }
             parse() { gh api "repos/$1/contents/$2?ref=$3" --jq .content 2>/dev/null | base64 -d | yq -o=json '.' 2>/dev/null; }

@@ -8,6 +8,25 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+---
+
+## [1.8.0] - 2026-12-23
+
+The first release since 1.6.0. It also contains 1.7.0 to 1.7.8, which were never tagged.
+
+**If you come from an older release:**
+
+- **Update if you use the secret scan.** Every release from `v0.3.0` to `v1.6.0` pulls
+  `security-toolbox-base:latest` and runs the betterleaks 1.x command on it. That image now carries
+  betterleaks 2.0.3, so the scan fails without scanning anything.
+- **If your repo has a `.gitleaksignore`, first list the SHA-256 of each harmless value in
+  `.betterleaks-values`.** The scan no longer reads `.gitleaksignore`. The README
+  [explains the new file](https://github.com/garymike/security-workflows#what-do-i-do-with-a-false-positive-in-the-secret-scan).
+- **The scanners now change only when you move your pin.** Each workflow names its image by digest,
+  where it used `:latest` before.
+- The permissions, inputs and job names you already use are the same. One default changed:
+  `ai-review.yml` now uses `claude-opus-5-6`.
+
 ### Added
 - **Auto-merge freeze (circuit breaker).** While any open issue in the caller repo carries the label
   `automerge-freeze`, `dependabot-automerge.yml` leaves every PR for review, and
@@ -22,8 +41,8 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   compromised action release cannot reach a signing key or publish token unreviewed at the next
   release. Files whose only changed `uses:` lines are `security-workflows` pins are not inspected; a
   changed composite action is held. Across the live repos this holds Actions bumps that touch 10
-  workflows: release, Pages and publish workflows, unifi's Tauri signing key, and OpenShows'
-  Cloudflare token and `id-token` job. Routine CI Actions bumps still auto-merge.
+  workflows: release, Pages and publish workflows, one with a Tauri signing key and one with a
+  Cloudflare token and an `id-token` job. Routine CI Actions bumps still auto-merge.
 - **Approvals are tied to the content they checked.** On a PR that already has auto-merge,
   `dependabot-automerge.yml` now switches it off first and re-decides on the new head. So new content
   Dependabot pushes (a rebase, or a group recreated with another update) is judged afresh, and
@@ -41,7 +60,7 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     refuses to act when the base branch requires no checks.
   - **New: a PR is sized by its updates other than `garymike/security-workflows` pins.** Dependabot
     labels a pin move `semver-major` because a branch ref has no version, so judging a GitHub Actions
-    group by its largest label held every weekly group that carried a pin (rowglow #5).
+    group by its largest label held every weekly group that carried a pin.
   - `dependabot-keep-current.yml` updates the oldest auto-merge PR that is behind, one at a time, and
     dispatches the workflows behind the required checks (`dispatch` input), because a branch update
     made with `GITHUB_TOKEN` starts no runs. Before updating anything, and again on the updated
@@ -92,15 +111,12 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   **Callers with a `.gitleaksignore` must act before they move their pin:** list the SHA-256 of each
   harmless value in `.betterleaks-values`, or the scan fails on it. 2.x can also flag values that 1.x
   did not. The README explains the file.
-  **The secret scan in `v1.6.0` and `@v1` no longer works.** They pull `security-toolbox-base:latest`,
-  not a digest, and run the 1.x command on it, so they fail without scanning since the 2.0.3 image was
-  published. Pin a commit from `main` until the next release.
 - **All five image pins moved** to the build that carries betterleaks 2.0.3, SkillSpector 2.14.0 and the
   refreshed Python base image.
 
 ### Fixed
 - **The README setup example pins a commit and no longer passes `secrets: inherit`.** It named
-  `v1.6.0`, whose secret scan no longer works (see Changed). Neither workflow in it needs a secret, so
+  `v1.6.0`, whose secret scan no longer works (see the top). Neither workflow in it needs a secret, so
   `inherit` handed them every secret in the caller's repo for nothing.
 - **The Python base image is current again.** All six images were still built on the 2026-10-06 build
   of `python:3.14-slim-bookworm` (Python 3.14.8), so they lacked the Python and Debian fixes since.
@@ -118,7 +134,7 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`dependabot-keep-current.yml` now gets an updated PR to merge.** It updated a behind PR and
   dispatched its checks, but GitHub does not count the checks of a `workflow_dispatch` run towards
   required checks, so the PR stayed `BLOCKED` with everything green, and held up the PRs behind it
-  (FlipDial #103). Nothing woke the job when those runs finished either, because runs dispatched
+  (garymike/FlipDial#103). Nothing woke the job when those runs finished either, because runs dispatched
   with `GITHUB_TOKEN` do not fire `workflow_run`. The job now waits for the runs, posts each
   required check's result as a commit status on the commit that was tested, and carries on with the
   next PR. Only a job that concluded `success` counts as a pass; a skipped or cancelled one is
@@ -251,6 +267,8 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and `scripts/move-image-pins.py` open registry URLs built at runtime (Semgrep
   `dynamic-urllib-use-detected`, warning ×2); both now refuse any URL outside `https://ghcr.io/`
   before opening it, which is the condition the inline `nosemgrep` records.
+
+---
 
 ## [1.7.8] - 2026-11-06
 

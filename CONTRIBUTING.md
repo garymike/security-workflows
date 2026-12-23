@@ -46,10 +46,21 @@ goes through a PR with a signed commit and must pass the CI gate before merge.
 
 SemVer, mirroring the process documented for `garymike/skills`:
 
-1. Roll `CHANGELOG.md` `[Unreleased]` to `[vX.Y.Z]` with a date.
-2. Annotated, signed tag: `git tag -s vX.Y.Z -m vX.Y.Z`; move the major tag
-   (`git tag -f vN vX.Y.Z`).
-3. Push tags, then `gh release create vX.Y.Z --notes-file <that CHANGELOG section>`.
+1. In a release PR, roll `CHANGELOG.md` `[Unreleased]` to `[X.Y.Z]` with a date, and move the `rev:`
+   examples in `README.md`, `docs/local-runner.md` and `.pre-commit-hooks.yaml` to `vX.Y.Z`.
+2. Merge that PR with a merge commit, not a squash: `gh pr merge <number> --merge`.
+3. Tag the PR's last commit, annotated and signed: `git tag -s vX.Y.Z -m vX.Y.Z <commit>`. Move the
+   major tag (`git tag -f vN vX.Y.Z`).
+4. Push tags, then `gh release create vX.Y.Z --notes-file <that CHANGELOG section>`.
+
+The merge commit keeps the release commit from being the newest one on `main`. That matters to callers
+that pin a commit and let Dependabot move the pin:
+
+- A pin to a commit without a version tag follows `main`.
+- A pin to a release commit moves only to the next release. If that commit were the newest one on
+  `main`, callers that follow `main` would land on it and miss every change until the next release.
+- Dependabot counts a caller's `cooldown` from the newest release. For that long after a release, it
+  moves no pin to this repo.
 
 ## Design docs
 
