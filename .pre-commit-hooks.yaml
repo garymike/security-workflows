@@ -2,7 +2,7 @@
 #
 #   repos:
 #     - repo: https://github.com/garymike/security-workflows
-#       rev: v1.6.0
+#       rev: v1.8.0
 #       hooks:
 #         - id: skill-testfile-gate
 #

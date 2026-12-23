@@ -238,7 +238,7 @@ especially when a skill arrives via a pull:
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/garymike/security-workflows
-    rev: v1.6.0
+    rev: v1.8.0
     hooks:
       - id: skill-testfile-gate
 ```
@@ -283,8 +283,14 @@ The [threat model](docs/threat-model.md) is the full coverage map with residual 
 
 ### How do I adopt it incrementally?
 
-Start with the two that need no configuration, then add the reusable ones you want. Add a
-`.github/workflows/security.yml`, with the newest commit on `main` in place of `<SHA>`:
+Start with the two that need no configuration, then add the reusable ones you want. This prints the
+commit of the newest release:
+
+```bash
+gh api repos/garymike/security-workflows/commits/v1 --jq .sha
+```
+
+Add a `.github/workflows/security.yml`, with that commit in place of `<SHA>`:
 
 ```yaml
 name: Security
@@ -323,9 +329,12 @@ jobs:
     uses: garymike/security-workflows/.github/workflows/security-audit.yml@<SHA>
 ```
 
-Don't use `v1.6.0`, the last release, or the `v1` tag that points to it. They run the newest scanner
-image with a command that betterleaks 2.x no longer accepts, so their secret scan fails without
-scanning anything. The images are published publicly on GHCR, so any caller can pull them.
+If Dependabot updates your actions, it then proposes each new release. A pin to a commit that is not a
+release follows `main` instead.
+
+Don't use a release before `v1.8.0`. They run the newest scanner image with a command that betterleaks
+2.x no longer accepts, so their secret scan fails without scanning anything. The images are published
+publicly on GHCR, so any caller can pull them.
 
 Or use [garymike/repo-template](https://github.com/garymike/repo-template) when creating new repos;
 it ships with this pre-wired.
