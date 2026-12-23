@@ -28,7 +28,7 @@ security-toolbox-base    ← betterleaks · trufflehog · osv-scanner · syft (g
 
 | Image | Tool | Purpose |
 |---|---|---|
-| **base** (shared) | betterleaks | secret scanning (drop-in gitleaks successor) |
+| **base** (shared) | betterleaks | secret scanning (by gitleaks' author) |
 | | trufflehog | verified-secret scanning |
 | | osv-scanner | dependency CVEs |
 | | syft | SBOM generation (SPDX/CycloneDX) |
@@ -59,8 +59,9 @@ docker build --build-arg BASE=security-toolbox-base:ci -t skill-audit-toolbox:ci
 ```bash
 IMAGE=ghcr.io/garymike/security-workflows/mcp-review-toolbox:latest   # pin by digest in real use
 
-# Secret scan a checkout (filesystem mode; use `betterleaks git` for history)
-docker run --rm -v "$PWD:/src:ro" -w /src "$IMAGE" betterleaks dir /src --no-banner --redact
+# Secret scan a checkout (filesystem mode; use `betterleaks git` for history).
+# Never add -v: it validates each find, which sends the credential to its provider.
+docker run --rm -v "$PWD:/src:ro" -w /src "$IMAGE" betterleaks fs /src --no-banner --redact --validate=false --analyze=false
 # Dependency vulnerabilities
 docker run --rm -v "$PWD:/src:ro" -w /src "$IMAGE" osv-scanner scan --recursive /src
 # SBOM

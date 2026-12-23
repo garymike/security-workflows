@@ -38,7 +38,7 @@ jobs:
         run: docker run --rm mcp-review-toolbox:ci
 
       - name: Secret scan (betterleaks) — fails on findings
-        run: docker run --rm -v "$PWD:/src:ro" -w /src mcp-review-toolbox:ci betterleaks dir /src --no-banner --redact
+        run: docker run --rm -v "$PWD:/src:ro" -w /src mcp-review-toolbox:ci betterleaks fs /src --no-banner --redact --validate=false --analyze=false
 
       - name: Dependency scan (osv-scanner)
         continue-on-error: true

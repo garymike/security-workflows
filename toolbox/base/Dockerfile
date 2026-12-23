@@ -14,7 +14,7 @@
 
 FROM python:3.14-slim-bookworm@sha256:48b13b003dda20b16f9442b8475aa05fe21bf6579a8c881db92ffb4d8fd20f83 AS downloader
 
-ARG BETTERLEAKS_VERSION=1.10.1
+ARG BETTERLEAKS_VERSION=2.0.3
 ARG TRUFFLEHOG_VERSION=3.100.2
 ARG OSV_SCANNER_VERSION=2.8.0
 ARG SYFT_VERSION=1.58.0
@@ -27,7 +27,7 @@ RUN set -eux; \
 
 WORKDIR /tmp/dl
 
-# betterleaks — secret scanning (drop-in gitleaks successor by gitleaks' author)
+# betterleaks — secret scanning, by gitleaks' author
 RUN set -eux; \
     base="https://github.com/betterleaks/betterleaks/releases/download/v${BETTERLEAKS_VERSION}"; \
     asset="betterleaks_${BETTERLEAKS_VERSION}_linux_x64.tar.gz"; \

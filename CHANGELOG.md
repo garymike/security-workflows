@@ -80,6 +80,10 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   with these checks, the push after a squash merge re-scans the tree its PR just scanned.
   `push: main` stays in the template as a commented opt-in for repos that allow direct pushes.
   Existing callers are untouched; this only changes what new ones copy.
+- **betterleaks 1.10.1 to 2.0.3 in the images (#145).** 2.x replaces `dir` with `fs`, drops `--verbose`
+  and no longer reads `.gitleaksignore`. `toolbox-scan` and the dogfood scan use the new command.
+  They also pass `--validate=false --analyze=false`, because 2.x can send a credential it finds to
+  its provider. `security-scan.yml` still runs the pinned 1.10.1 image until its pin moves.
 
 ### Fixed
 - **`dependabot-keep-current.yml` now gets an updated PR to merge.** It updated a behind PR and
