@@ -86,9 +86,16 @@ jobs:
           load: true
           tags: security-toolbox-base:scan
 
+      # trivy-action installs its own default Trivy, which lags behind Trivy's releases, so
+      # the version comes from tools.lock, where the drift check and the weekly bump see it.
+      - name: Read the pinned Trivy version
+        id: trivy
+        run: awk '$1 == "trivy" { print "version=v" $2; found = 1 } END { exit !found }' toolbox/tools.lock >> "$GITHUB_OUTPUT"
+
       - name: Scan image for fixable CRITICAL CVEs (Trivy) — publish gate
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          version: ${{ steps.trivy.outputs.version }}
           image-ref: security-toolbox-base:scan
           severity: CRITICAL
           ignore-unfixed: true
@@ -239,9 +246,16 @@ jobs:
             BASE=${{ needs.base.outputs.image }}@${{ needs.base.outputs.digest }}
           tags: ${{ matrix.image }}:scan
 
+      # trivy-action installs its own default Trivy, which lags behind Trivy's releases, so
+      # the version comes from tools.lock, where the drift check and the weekly bump see it.
+      - name: Read the pinned Trivy version
+        id: trivy
+        run: awk '$1 == "trivy" { print "version=v" $2; found = 1 } END { exit !found }' toolbox/tools.lock >> "$GITHUB_OUTPUT"
+
       - name: Scan image for fixable CRITICAL CVEs (Trivy) — publish gate
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          version: ${{ steps.trivy.outputs.version }}
           image-ref: ${{ matrix.image }}:scan
           severity: CRITICAL
           ignore-unfixed: true

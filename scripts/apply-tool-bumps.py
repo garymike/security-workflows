@@ -20,6 +20,9 @@ commit SHA) rather than SKILLSPECTOR_VERSION. If it ever did arrive here, patch_
 would rewrite tools.lock, patch_dockerfiles would match nothing, and the half-bump
 would be reported as applied — exactly the lie this module exists to prevent.
 
+trivy does reach this script and has no Dockerfile ARG. That is not a half-bump: the
+workflows read its version straight from tools.lock, so the lock line is the whole bump.
+
 Usage: apply-tool-bumps.py <drift.tsv> <repo-root>
 Exit:  0 = something changed (or nothing to do), 1 = error.
 Writes a markdown summary of what it did to stdout.
