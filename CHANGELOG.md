@@ -44,6 +44,7 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   well (`pip install --uploaded-prior-to P7D`). Before, every build took the newest versions, even
   from the same day. The pinned tools go in first and don't wait, so a pin that moved early still
   builds. CONTRIBUTING.md says how to let a fix for another package in early.
+- **All five image pins moved** to the first build with that wait. The scanners keep their versions.
 
 ### Removed
 
