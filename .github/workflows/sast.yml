@@ -76,7 +76,7 @@ jobs:
           # Pinned by digest, not :latest, to match security-scan.yml. A toolbox
           # rebuild otherwise changes what every caller scans with, without any
           # caller changing a line. Bump deliberately, alongside toolbox/tools.lock.
-          IMAGE: ghcr.io/garymike/security-workflows/sast-toolbox@sha256:cc7c6a825a8a853102d499ede93950f895f8f2af08c533cca37ddb6d7bd5ef24
+          IMAGE: ghcr.io/garymike/security-workflows/sast-toolbox@sha256:945fc9c8eb9641e651063a16a29fb4fe1ca8510c729f344dee128de3ad511c78
           SCAN_PATH: ${{ inputs.path }}
           CONFIG: ${{ inputs.config }}
         run: |
