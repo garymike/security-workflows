@@ -36,13 +36,16 @@ LABEL org.opencontainers.image.title="skill-audit-toolbox" \
       org.opencontainers.image.source="https://github.com/garymike/security-workflows" \
       org.opencontainers.image.licenses="MIT"
 
-# SkillSpector (from source; git present in base) + an explicitly pinned Semgrep, co-resolved
-# in one pip pass so the two versions are reconciled at build time.
+# SkillSpector (from source; git present in base) + an explicitly pinned Semgrep.
+# Two steps: first Semgrep alone, however new it is. Then both in one pip pass, so the two versions
+# are reconciled at build time. There pip leaves out anything uploaded in the last 7 days, also among
+# the packages that build SkillSpector. CONTRIBUTING.md says how to let one in early.
 USER root
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends gcc python3-dev; \
-    pip install --no-cache-dir \
+    pip install --no-cache-dir --no-deps "semgrep==${SEMGREP_VERSION}"; \
+    pip install --no-cache-dir --uploaded-prior-to P7D \
       "git+https://github.com/NVIDIA/SkillSpector@${SKILLSPECTOR_REF}" \
       "semgrep==${SEMGREP_VERSION}"; \
     apt-get purge -y gcc python3-dev; \

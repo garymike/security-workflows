@@ -25,9 +25,14 @@ LABEL org.opencontainers.image.title="mcp-review-toolbox" \
 
 # Python static-analysis tools, pinned exact versions. Install as root; run as toolbox
 # (the base image already created the unprivileged user and set USER toolbox).
+# Two steps: first the pinned tools alone, however new they are. Then their dependencies, where pip
+# leaves out anything uploaded in the last 7 days. CONTRIBUTING.md says how to let one in early.
 USER root
 RUN set -eux; \
-    pip install --no-cache-dir \
+    pip install --no-cache-dir --no-deps \
+      "pip-audit==${PIP_AUDIT_VERSION}" \
+      "snyk-agent-scan==${SNYK_AGENT_SCAN_VERSION}"; \
+    pip install --no-cache-dir --uploaded-prior-to P7D \
       "pip-audit==${PIP_AUDIT_VERSION}" \
       "snyk-agent-scan==${SNYK_AGENT_SCAN_VERSION}"
 USER toolbox

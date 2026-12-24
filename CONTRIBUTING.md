@@ -40,8 +40,12 @@ the pin is behind.
 
 - **For a security fix that cannot wait**, change that tool's pin yourself, as above. A pin that
   moved early does not fail the drift check.
-- **The wait covers the pinned tools only.** The packages that pip installs along with them are
-  resolved again at every build.
+- **The packages that pip installs along with a tool wait as well.** They aren't pinned: every build
+  takes the newest versions that have been out for 7 days (`--uploaded-prior-to P7D` in the
+  Dockerfiles). To let a fix for one of them in early, add it with its exact version to both
+  `pip install` commands, and take it out again once that release is a week old. The image build
+  shows when this is needed: Trivy blocks the publish while a critical fix is out but not in the
+  image.
 
 ## Change flow
 
