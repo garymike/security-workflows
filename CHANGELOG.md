@@ -12,6 +12,16 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `tests/test-security-md-check.sh` and `security-md-check-tests.yml`: run the real step from both
   workflows against a fake `gh` (26 cases), so the two cannot drift apart.
+- `security-audit.yml`: a wiki check. A wiki publishes under the repository's name with no pull
+  requests or required checks, and a new repository starts with it on. The audit warns when the wiki
+  is enabled unless `.github/repo-metadata.yml` says `wiki: enabled`, and when that line is there but
+  the wiki is off. A repository with its wiki off needs no change.
+- `security-audit.yml`: a private vulnerability reporting check, for public repositories. The audit
+  warns when it is off, because the "Report a vulnerability" button a security policy points to exists
+  only while it is on. A private repository is not scored, and neither is an answer the token cannot
+  see.
+- `tests/test-audit-feature-checks.sh` and `audit-feature-check-tests.yml`: run both new steps
+  against a fake `gh` (19 cases).
 
 ### Changed
 
