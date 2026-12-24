@@ -108,6 +108,8 @@ Or in a workflow, via the reusable workflows (`security-scan`, `gha-security`,
 - The weekly `build-toolbox.yml` rebuilds every image, picking up base-image patches.
 - The weekly `tool-drift.yml` runs `scripts/check-tool-updates.sh --fail-on-drift` and goes
   red when a pinned tool is behind upstream, with a table of what moved in the run summary.
+  A release counts once it has been out for 7 days, because most malicious releases are found
+  and withdrawn within that time; the table names newer ones that are still waiting.
   These tools are pinned by download URL and commit SHA rather than a package manifest, so
   Dependabot cannot see them and this workflow is the only thing that watches them. Red means
   a pin is stale, not that anything is broken: images still build and publish, since drift is

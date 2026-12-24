@@ -36,7 +36,8 @@ jobs:
       - name: Compare pins against upstream
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        # Exits 3 on drift. Red here usually means a pin is behind, not that anything
+        # Exits 3 on drift. A release counts once it has been out for 7 days, the same
+        # wait as in tool-bump.yml. Red here usually means a pin is behind, not that anything
         # is broken: images still build and publish. Fix by bumping tools.lock and the
         # matching Dockerfile ARG together, which the build gate then rebuilds and
         # rescans. A tool that cannot be resolved upstream is reported as unchecked

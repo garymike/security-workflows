@@ -9,6 +9,9 @@ name: Tool bump
 # them by building every image, and pushes a ready branch. Majors and the
 # SkillSpector commit pin are left to a human with a changelog.
 #
+# A release is proposed once it has been out for 7 days (MIN_RELEASE_AGE_DAYS in
+# scripts/check-tool-updates.sh). For a fix that cannot wait, move that pin by hand.
+#
 # It deliberately does NOT open the PR itself. Doing that needs "Allow GitHub
 # Actions to create and approve pull requests", and GitHub does not let you grant
 # create without also granting approve — so turning it on would let any workflow in

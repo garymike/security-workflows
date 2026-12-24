@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Compare the tool versions pinned in toolbox/tools.lock against the latest
-# available upstream.
+# available upstream, once that has been out for a week.
 #
 # These tools are pinned by download URL and commit SHA, not by a package
 # manifest, so Dependabot cannot see any of them. This script is the only thing
@@ -14,6 +14,12 @@
 #
 # Requires: gh (with GH_TOKEN), curl, python3 — all present on GitHub runners.
 set -uo pipefail
+
+# How many days a release has to be out before it counts here. Most malicious releases are found
+# and withdrawn within that time, and these tools run in every repo that calls this one. It is the
+# wait those repos also set for Dependabot. For a fix that cannot wait, move that tool's pin by
+# hand (CONTRIBUTING.md): a pin that moved early is not reported as behind.
+MIN_RELEASE_AGE_DAYS=7
 
 FAIL_ON_DRIFT=0
 EMIT_DRIFT=""
@@ -40,6 +46,8 @@ SUMMARY="${GITHUB_STEP_SUMMARY:-}"
 [ -n "$SUMMARY" ] && {
   echo "## Pinned tool drift" >> "$SUMMARY"
   echo "" >> "$SUMMARY"
+  echo "A release counts once it has been out for $MIN_RELEASE_AGE_DAYS days." >> "$SUMMARY"
+  echo "" >> "$SUMMARY"
   echo "| Tool | Pinned | Latest | Status |" >> "$SUMMARY"
   echo "|---|---|---|---|" >> "$SUMMARY"
 }
@@ -62,15 +70,21 @@ pinned() {
 ' "$vals" | head -1
 }
 
-gh_latest() { gh api "repos/$1/releases/latest" --jq '.tag_name' 2>/dev/null | sed 's/^v//'; }
-
-pypi_latest() {
-  curl -fsSL "https://pypi.org/pypi/$1/json" 2>/dev/null \
-    | python3 -c "import sys,json;print(json.load(sys.stdin)['info']['version'])" 2>/dev/null
+# Both take the name upstream and the pinned version. They print the newest version that counts
+# and, after a tab, a newer one that is still waiting. GitHub is asked for 50 releases because one
+# major version can bring dozens of release candidates (betterleaks 2.0.0 had 23).
+gh_newest() { gh api "repos/$1/releases?per_page=50" 2>/dev/null | newest "$2"; }
+pypi_newest() {
+  curl -fsSL -H 'Accept: application/vnd.pypi.simple.v1+json' "https://pypi.org/simple/$1/" 2>/dev/null \
+    | newest "$2"
 }
+newest() { python3 "$(dirname "$0")/newest-release.py" "$1" "$MIN_RELEASE_AGE_DAYS"; }
 
-check() { # name current latest
-  local name="$1" cur="$2" latest="$3"
+check() { # name, gh_newest or pypi_newest, what it is called there
+  local name="$1" cur latest waiting
+  cur="$(pinned "$name")"
+  IFS=$'\t' read -r latest waiting <<< "$("$2" "$3" "$cur")"
+  waiting="${waiting:+; $waiting is waiting}"
   if [ -z "$latest" ]; then
     # Unresolvable upstream is not drift, but it is not a clean check either:
     # say so loudly rather than letting a network blip read as "up to date".
@@ -78,28 +92,28 @@ check() { # name current latest
     row "$name" "$cur" "?" "could not resolve"
   elif [ "$cur" != "$latest" ]; then
     echo "::warning::$name pinned at $cur but $latest is available — bump toolbox/tools.lock and the matching Dockerfile ARG."
-    row "$name" "$cur" "$latest" "**behind**"
+    row "$name" "$cur" "$latest" "**behind**$waiting"
     [ -n "$EMIT_DRIFT" ] && printf '%s\t%s\t%s\n' "$name" "$cur" "$latest" >> "$EMIT_DRIFT"
     DRIFTED=1
   else
-    echo "  $name: up to date ($cur)"
-    row "$name" "$cur" "$latest" "current"
+    echo "  $name: up to date ($cur)$waiting"
+    row "$name" "$cur" "$latest" "current$waiting"
   fi
 }
 
 echo "Checking pinned tool versions against upstream..."
-check betterleaks     "$(pinned betterleaks)"     "$(gh_latest betterleaks/betterleaks)"
-check trufflehog      "$(pinned trufflehog)"      "$(gh_latest trufflesecurity/trufflehog)"
-check osv-scanner     "$(pinned osv-scanner)"     "$(gh_latest google/osv-scanner)"
-check syft            "$(pinned syft)"            "$(gh_latest anchore/syft)"
-check pip             "$(pinned pip)"             "$(pypi_latest pip)"
-check pip-audit       "$(pinned pip-audit)"       "$(pypi_latest pip-audit)"
-check snyk-agent-scan "$(pinned snyk-agent-scan)" "$(pypi_latest snyk-agent-scan)"
-check zizmor          "$(pinned zizmor)"          "$(pypi_latest zizmor)"
-check actionlint      "$(pinned actionlint)"      "$(gh_latest rhysd/actionlint)"
-check semgrep         "$(pinned semgrep)"         "$(pypi_latest semgrep)"
-check checkov         "$(pinned checkov)"         "$(pypi_latest checkov)"
-check trivy           "$(pinned trivy)"           "$(gh_latest aquasecurity/trivy)"
+check betterleaks     gh_newest   betterleaks/betterleaks
+check trufflehog      gh_newest   trufflesecurity/trufflehog
+check osv-scanner     gh_newest   google/osv-scanner
+check syft            gh_newest   anchore/syft
+check pip             pypi_newest pip
+check pip-audit       pypi_newest pip-audit
+check snyk-agent-scan pypi_newest snyk-agent-scan
+check zizmor          pypi_newest zizmor
+check actionlint      gh_newest   rhysd/actionlint
+check semgrep         pypi_newest semgrep
+check checkov         pypi_newest checkov
+check trivy           gh_newest   aquasecurity/trivy
 
 # SkillSpector: a hard check, like every other tool, against the latest RELEASE.
 #
@@ -119,17 +133,18 @@ check trivy           "$(pinned trivy)"           "$(gh_latest aquasecurity/triv
 # tools.lock, patch_dockerfiles() would match nothing, and the bump would report
 # success while the image still installed the old commit.
 ss_pinned="$(pinned skillspector)"
-ss_latest="$(gh_latest NVIDIA/SkillSpector)"
+IFS=$'\t' read -r ss_latest ss_waiting <<< "$(gh_newest NVIDIA/SkillSpector "$ss_pinned")"
+ss_waiting="${ss_waiting:+; $ss_waiting is waiting}"
 if [ -z "$ss_latest" ]; then
   echo "::warning::skillspector: could not resolve the latest release upstream (check skipped, NOT verified current)."
   row "skillspector" "$ss_pinned" "?" "could not resolve"
 elif [ "$ss_pinned" != "$ss_latest" ]; then
   echo "::warning::skillspector pinned at $ss_pinned but $ss_latest is available — bump tools.lock and SKILLSPECTOR_REF together, then re-measure tests/fixtures (docs/threats/developer-execution.md)."
-  row "skillspector" "$ss_pinned" "$ss_latest" "**behind** (bump by hand)"
+  row "skillspector" "$ss_pinned" "$ss_latest" "**behind** (bump by hand)$ss_waiting"
   DRIFTED=1
 else
-  echo "  skillspector: up to date ($ss_pinned)"
-  row "skillspector" "$ss_pinned" "$ss_latest" "current"
+  echo "  skillspector: up to date ($ss_pinned)$ss_waiting"
+  row "skillspector" "$ss_pinned" "$ss_latest" "current$ss_waiting"
 fi
 
 # The lock records the version, the Dockerfile ARG records the bytes, and nothing
