@@ -55,11 +55,11 @@ name: Dependabot keep current (reusable)
 # Caller:
 #
 #   on:
-#     workflow_run:  # zizmor: ignore[dangerous-triggers] no checkout, no event data used
+#     workflow_run:  # zizmor: ignore[dangerous-triggers] no checkout, event data only in `if`
 #       workflows: [Security, CI, Test, build, CodeQL analysis]
 #       types: [completed]
 #     schedule:
-#       - cron: '41 */6 * * *'
+#       - cron: '41 9 * * *'
 #     issues:
 #       types: [opened, labeled, reopened]
 #     workflow_dispatch:
@@ -73,8 +73,9 @@ name: Dependabot keep current (reusable)
 #       if: >-
 #         vars.DEPENDABOT_AUTOMERGE == 'true' &&
 #         (github.event_name != 'workflow_run' ||
-#          github.event.workflow_run.event == 'pull_request' ||
-#          github.event.workflow_run.event == 'workflow_dispatch') &&
+#          (startsWith(github.event.workflow_run.head_branch, 'dependabot/') &&
+#           (github.event.workflow_run.event == 'pull_request' ||
+#            github.event.workflow_run.event == 'workflow_dispatch'))) &&
 #         (github.event_name != 'issues' ||
 #          contains(github.event.issue.labels.*.name, 'automerge-freeze'))
 #       permissions:
@@ -87,6 +88,10 @@ name: Dependabot keep current (reusable)
 #       uses: garymike/security-workflows/.github/workflows/dependabot-keep-current.yml@<SHA>
 #       with:
 #         dispatch: ${{ vars.AUTOMERGE_DISPATCH }}
+#
+# Only a Dependabot PR's own checks can unblock an auto-merge, so the caller ignores runs on
+# other branches: each run of this job bills a minute on a private repo. A PR left behind by
+# some other merge waits for the next Dependabot check or the daily schedule.
 #
 # `dispatch` lists every workflow file whose jobs are required checks, and each
 # of them needs a `workflow_dispatch:` trigger.

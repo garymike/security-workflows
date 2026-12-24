@@ -10,6 +10,9 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `skill-audit.yml` takes the `runner` input the other scan workflows have, so a private repo can run
+  it on its own disposable runner. The default is still `ubuntu-latest`. The registry login goes to
+  the job's temp directory, and the time limit is 4 minutes, for a runner that pulls the image cold.
 - `tests/test-tool-updates.sh` and `tool-updates-tests.yml`: run the real tool update check against a
   fake GitHub and a fake PyPI (26 checks).
 - `tests/test-security-md-check.sh` and `security-md-check-tests.yml`: run the real step from both
@@ -27,6 +30,9 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- `dependabot-keep-current.yml`: the documented caller reacts only to finished checks on Dependabot
+  branches and runs its backstop once a day. Existing callers keep working and need the new `if:`
+  to save the minutes.
 - `security-scan.yml` and `security-audit.yml`: the SECURITY.md check now passes when the repository
   has no policy of its own but inherits the default one from the owner's public `.github` repository,
   which is what GitHub shows a reporter in that case. Before, a repository that relied on the default
