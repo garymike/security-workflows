@@ -9,6 +9,9 @@ name: Tool bump
 # them by building every image, and pushes a ready branch. Majors and the
 # SkillSpector commit pin are left to a human with a changelog.
 #
+# A release is proposed once it has been out for 7 days (MIN_RELEASE_AGE_DAYS in
+# scripts/check-tool-updates.sh). For a fix that cannot wait, start this by hand with 0.
+#
 # It deliberately does NOT open the PR itself. Doing that needs "Allow GitHub
 # Actions to create and approve pull requests", and GitHub does not let you grant
 # create without also granting approve — so turning it on would let any workflow in
@@ -32,6 +35,10 @@ on:
   schedule:
     - cron: '0 5 * * 1'   # weekly Monday 05:00 UTC
   workflow_dispatch:
+    inputs:
+      min_release_age_days:
+        description: 'Days a release must have been out (empty = the normal wait, 0 = also take one from today)'
+        type: string
 
 permissions:
   contents: read
@@ -69,6 +76,8 @@ jobs:
         id: drift
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Empty on the schedule; the script then uses its own default.
+          MIN_RELEASE_AGE_DAYS: ${{ inputs.min_release_age_days }}
         run: |
           # Advisory mode: a drifted pin is the input to this workflow, not a failure.
           bash scripts/check-tool-updates.sh --emit-drift drift.tsv

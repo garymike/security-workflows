@@ -33,6 +33,17 @@ never vendor its source. To add or bump one:
 4. First-party code is only for a documented gap with no upstream answer, and carries a
    sunset rule (see `skill-testfile-gate`).
 
+A new release counts once it has been out for 7 days (`MIN_RELEASE_AGE_DAYS` in
+`scripts/check-tool-updates.sh`), because most malicious releases are found and withdrawn within
+that time. From then on the weekly `tool-bump.yml` proposes it, and `tool-drift.yml` goes red while
+the pin is behind.
+
+- **For a security fix that cannot wait**, start `tool-bump.yml` by hand with
+  `min_release_age_days` set to `0`, or change the pin yourself as above. A pin that moved early does
+  not fail the drift check.
+- **The wait covers the pinned tools only.** The packages that pip installs along with them are
+  resolved again at every build.
+
 ## Change flow
 
 `main` is protected ([ADR-0009](docs/adr/0009-solo-branch-protection.md)): every change

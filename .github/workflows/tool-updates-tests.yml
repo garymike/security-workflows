@@ -1,0 +1,32 @@
+# End-to-end tests for scripts/check-tool-updates.sh, which decides when a new release of a pinned
+# scanner is proposed. It runs on a schedule with nobody watching, so this catches a mistake before
+# the merge.
+name: Tool update check tests
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/check-tool-updates.sh'
+      - 'scripts/newest-release.py'
+      - 'tests/test-tool-updates.sh'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/check-tool-updates.sh'
+      - 'scripts/newest-release.py'
+      - 'tests/test-tool-updates.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Run the real script against a fake upstream
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash tests/test-tool-updates.sh
