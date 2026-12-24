@@ -47,13 +47,14 @@ LABEL org.opencontainers.image.title="gha-toolbox" \
       org.opencontainers.image.source="https://github.com/garymike/security-workflows" \
       org.opencontainers.image.licenses="MIT"
 
-# zizmor via pip (exact pin); shellcheck so actionlint can lint embedded shell.
+# zizmor via pip (exact pin, and only that: it has no dependencies); shellcheck so actionlint can
+# lint embedded shell.
 USER root
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends shellcheck; \
     rm -rf /var/lib/apt/lists/*; \
-    pip install --no-cache-dir "zizmor==${ZIZMOR_VERSION}"
+    pip install --no-cache-dir --no-deps "zizmor==${ZIZMOR_VERSION}"
 COPY --from=downloader /out/actionlint /usr/local/bin/actionlint
 USER toolbox
 

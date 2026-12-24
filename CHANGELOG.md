@@ -39,8 +39,11 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The weekly tool bump and the drift check count a release once it has been out for 7 days, the wait
   that callers also set for Dependabot. Most malicious releases are found and withdrawn within that
   time. The run summary names newer releases that are still waiting. For a fix that cannot wait, move
-  that tool's pin by hand; a pin that moved early does not fail the check. The wait covers the pinned
-  tools, not the packages that pip installs along with them.
+  that tool's pin by hand; a pin that moved early does not fail the check.
+- The toolbox images: the packages that pip installs along with the pinned tools now wait 7 days as
+  well (`pip install --uploaded-prior-to P7D`). Before, every build took the newest versions, even
+  from the same day. The pinned tools go in first and don't wait, so a pin that moved early still
+  builds. CONTRIBUTING.md says how to let a fix for another package in early.
 
 ### Removed
 

@@ -93,6 +93,8 @@ Or in a workflow, via the reusable workflows (`security-scan`, `gha-security`,
   image that each domain image pins by digest.
 - **Go tools** pinned by version, verified against their release-published SHA-256 checksums
   at build time; **Python tools** pinned to exact PyPI versions (SkillSpector by commit SHA).
+  The packages those depend on are not pinned: each build takes the newest versions that have
+  been out for 7 days.
 - **Every published image** is built in CI with an attached **SBOM** and **provenance**
   (`mode=max`), **Trivy-gated** on fixable CRITICAL CVEs before publish, and **cosign-signed**
   (keyless, Sigstore/OIDC). Verify before use (any image):

@@ -17,9 +17,12 @@ LABEL org.opencontainers.image.title="iac-toolbox" \
       org.opencontainers.image.source="https://github.com/garymike/security-workflows" \
       org.opencontainers.image.licenses="MIT"
 
+# Two steps: first the pinned tool alone, however new it is. Then its dependencies, where pip leaves
+# out anything uploaded in the last 7 days. CONTRIBUTING.md says how to let one in early.
 USER root
 RUN set -eux; \
-    pip install --no-cache-dir "checkov==${CHECKOV_VERSION}"
+    pip install --no-cache-dir --no-deps "checkov==${CHECKOV_VERSION}"; \
+    pip install --no-cache-dir --uploaded-prior-to P7D "checkov==${CHECKOV_VERSION}"
 USER toolbox
 
 # `docker run <image>` prints the tool version as a self-test (never fails).
