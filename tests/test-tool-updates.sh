@@ -67,9 +67,8 @@ chmod +x "$tmp/bin/gh" "$tmp/bin/curl"
 
 n=0
 fails=0
-t() {  # $1 = description, $2 = tool, $3 = its pin, $4 = releases, $5 = exit code, $6 = version in the bump queue ("" = none), rest = env
+t() {  # $1 = description, $2 = tool, $3 = its pin, $4 = releases, $5 = exit code, $6 = version in the bump queue ("" = none)
   local name=$1 tool=$2 pin=$3 releases=$4 want_rc=$5 want=$6 rc
-  shift 6
   ran=0
   [[ "$tool: $name" == *"${ONLY:-}"* ]] || return 0
   ran=1
@@ -77,7 +76,7 @@ t() {  # $1 = description, $2 = tool, $3 = its pin, $4 = releases, $5 = exit cod
   printf '%s  %s  test\n' "$tool" "$pin" > "$tmp/repo/toolbox/tools.lock"
   : > "$tmp/summary.md"
   rm -f "$tmp/drift.tsv"
-  out=$(env PATH="$tmp/bin:$PATH" TOOL="$tool" RELEASES="$releases" GITHUB_STEP_SUMMARY="$tmp/summary.md" "$@" \
+  out=$(env PATH="$tmp/bin:$PATH" TOOL="$tool" RELEASES="$releases" GITHUB_STEP_SUMMARY="$tmp/summary.md" \
     bash "$tmp/repo/scripts/check-tool-updates.sh" --fail-on-drift --emit-drift "$tmp/drift.tsv" 2>&1); rc=$?
   [ -z "$want" ] || want=$(printf '%s\t%s\t%s' "$tool" "$pin" "$want")
   if [ "$rc" -eq "$want_rc" ] && [ "$(cat "$tmp/drift.tsv" 2>/dev/null)" = "$want" ]; then
@@ -109,14 +108,11 @@ for tool in trufflehog zizmor; do  # one from GitHub, one from PyPI
   t 'a pinned release that upstream withdrew is not'   $tool 1.1.0 '1.0.0:90' 3 1.0.0
   t 'a release candidate is never proposed'            $tool 1.0.0 '1.0.0:90 1.1.0rc1:30' 0 ''
   t 'the highest version wins, not the latest date'    $tool 1.0.0 '1.0.0:90 1.10.0:20 1.9.1:8' 3 1.10.0
-  t 'with a wait of 0, a release from today counts'    $tool 1.0.0 '1.0.0:90 1.1.0:0' 3 1.1.0 MIN_RELEASE_AGE_DAYS=0
-  t 'an empty wait (a scheduled run) is the normal one' $tool 1.0.0 '1.0.0:90 1.1.0:6' 0 '' MIN_RELEASE_AGE_DAYS=
   t 'no answer from upstream is not "current"'         $tool 1.0.0 '' 0 ''
   says 'could not resolve'
 done
 t 'a pre-release by its flag is never proposed'        trufflehog 1.0.0 '1.0.0:90 1.1.0:30:pre' 0 ''
 t 'a yanked release is never proposed'                 zizmor     1.0.0 '1.0.0:90 1.1.0:30:yanked' 0 ''
-t 'a wait that is not a number stops the run'          zizmor     1.0.0 '1.0.0:90 1.1.0:8' 2 '' MIN_RELEASE_AGE_DAYS=soon
 # SkillSpector is bumped by hand, so it goes red but never enters the queue.
 t 'waits like the others'                              skillspector 1.0.0 '1.0.0:90 1.1.0:6' 0 ''
 t 'goes red after the wait'                            skillspector 1.0.0 '1.0.0:90 1.1.0:8' 3 ''

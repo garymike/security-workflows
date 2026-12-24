@@ -38,9 +38,8 @@ A new release counts once it has been out for 7 days (`MIN_RELEASE_AGE_DAYS` in
 that time. From then on the weekly `tool-bump.yml` proposes it, and `tool-drift.yml` goes red while
 the pin is behind.
 
-- **For a security fix that cannot wait**, start `tool-bump.yml` by hand with
-  `min_release_age_days` set to `0`, or change the pin yourself as above. A pin that moved early does
-  not fail the drift check.
+- **For a security fix that cannot wait**, change that tool's pin yourself, as above. A pin that
+  moved early does not fail the drift check.
 - **The wait covers the pinned tools only.** The packages that pip installs along with them are
   resolved again at every build.
 

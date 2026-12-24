@@ -11,7 +11,7 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - `tests/test-tool-updates.sh` and `tool-updates-tests.yml`: run the real tool update check against a
-  fake GitHub and a fake PyPI (31 checks).
+  fake GitHub and a fake PyPI (26 checks).
 - `tests/test-security-md-check.sh` and `security-md-check-tests.yml`: run the real step from both
   workflows against a fake `gh` (26 cases), so the two cannot drift apart.
 
@@ -28,10 +28,9 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and only when the repository has no policy file. Callers need no new permission.
 - The weekly tool bump and the drift check count a release once it has been out for 7 days, the wait
   that callers also set for Dependabot. Most malicious releases are found and withdrawn within that
-  time. The run summary names newer releases that are still waiting, and a pin that was moved early by
-  hand does not fail the check. For a fix that cannot wait, start `tool-bump.yml` by hand with
-  `min_release_age_days` set to 0. The wait covers the pinned tools, not the packages that pip
-  installs along with them.
+  time. The run summary names newer releases that are still waiting. For a fix that cannot wait, move
+  that tool's pin by hand; a pin that moved early does not fail the check. The wait covers the pinned
+  tools, not the packages that pip installs along with them.
 
 ### Removed
 

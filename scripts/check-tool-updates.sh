@@ -15,6 +15,12 @@
 # Requires: gh (with GH_TOKEN), curl, python3 — all present on GitHub runners.
 set -uo pipefail
 
+# How many days a release has to be out before it counts here. Most malicious releases are found
+# and withdrawn within that time, and these tools run in every repo that calls this one. It is the
+# wait those repos also set for Dependabot. For a fix that cannot wait, move that tool's pin by
+# hand (CONTRIBUTING.md): a pin that moved early is not reported as behind.
+MIN_RELEASE_AGE_DAYS=7
+
 FAIL_ON_DRIFT=0
 EMIT_DRIFT=""
 while [ $# -gt 0 ]; do
@@ -32,15 +38,6 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-# How many days a release has to be out before it counts here. Most malicious releases are found
-# and withdrawn within that time, and these tools run in every repo that calls this one. It is the
-# wait those repos also set for Dependabot. For a fix that cannot wait, set it to 0.
-MIN_RELEASE_AGE_DAYS="${MIN_RELEASE_AGE_DAYS:-7}"
-[[ "$MIN_RELEASE_AGE_DAYS" =~ ^[0-9]+$ ]] || {
-  echo "MIN_RELEASE_AGE_DAYS must be a whole number of days, not '$MIN_RELEASE_AGE_DAYS'" >&2
-  exit 2
-}
-
 # Truncate up front so a run that finds no drift leaves an empty file rather
 # than yesterday's rows.
 [ -n "$EMIT_DRIFT" ] && : > "$EMIT_DRIFT"
